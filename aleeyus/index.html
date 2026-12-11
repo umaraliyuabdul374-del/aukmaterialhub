@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Al-Qalam PDF &amp; Materials Hub</title>
+  <style>
+    :root {
+      --primary-green: #006633;
+      --primary-dark: #004d26;
+      --accent-gold: #c5a059;
+      --bg-light: #f4f7f6;
+      --card-bg: #ffffff;
+      --text-main: #333333;
+      --text-muted: #666666;
+      --border-color: #d1d5db;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+
+    body {
+      background-color: var(--bg-light);
+      color: var(--text-main);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .top-bar {
+      background-color: var(--primary-green);
+      color: #fff;
+      padding: 8px 16px;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      border-bottom: 3px solid var(--accent-gold);
+    }
+
+    .rep-link-btn {
+      background: rgba(255, 255, 255, 0.15);
+      color: #fff;
+      border: 1px solid var(--accent-gold);
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .portal-header {
+      background-color: #fff;
+      padding: 26px 16px;
+      text-align: center;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .portal-logo {
+      width: 82px;
+      height: 82px;
+      object-fit: cover;
+      border-radius: 50%;
+      border: 3px solid var(--accent-gold);
+      margin-bottom: 10px;
+    }
+
+    .portal-header h1 { font-size: 22px; color: var(--primary-green); margin-bottom: 4px; }
+    .portal-header p { font-size: 14px; color: var(--text-muted); }
+
+    .main-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 16px;
+      gap: 20px;
+    }
+
+    .portal-card {
+      width: 100%;
+      max-width: 520px;
+      background-color: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-top: 5px solid var(--primary-green);
+      border-radius: 8px;
+      padding: 28px;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.06);
+    }
+
+    .card-title { font-size: 18px; color: var(--primary-green); text-align: center; margin-bottom: 6px; }
+    .card-subtitle { font-size: 13px; color: var(--text-muted); text-align: center; margin-bottom: 20px; }
+
+    .auth-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
+
+    .btn {
+      width: 100%;
+      background-color: var(--primary-green);
+      color: #fff;
+      border: none;
+      padding: 12px 14px;
+      border-radius: 4px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background-color: var(--primary-dark); }
+    .btn-secondary { background-color: #6b7280; margin-top: 10px; }
+    .btn-secondary:hover { background-color: #4b5563; }
+    .btn-outline {
+      background-color: #fff;
+      color: var(--primary-green);
+      border: 1px solid var(--primary-green);
+    }
+    .btn-outline:hover { background-color: #e8f5e9; }
+
+    .email-login-box {
+      border-top: 1px solid var(--border-color);
+      padding-top: 16px;
+      margin-top: 8px;
+    }
+
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    input, select {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      font-size: 14px;
+      background: #fff;
+    }
+
+    .selection-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 300px;
+      overflow-y: auto;
+      margin-bottom: 14px;
+    }
+
+    .item-btn {
+      width: 100%;
+      text-align: left;
+      background: #f8fafc;
+      border: 1px solid var(--border-color);
+      color: var(--primary-green);
+      padding: 12px 14px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .item-btn:hover { background: #e8f5e9; border-color: var(--primary-green); }
+
+    .material-item {
+      background: #fdfbf7;
+      border: 1px solid var(--accent-gold);
+      padding: 12px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+    }
+
+    .status-msg { margin-top: 12px; font-size: 13px; text-align: center; min-height: 18px; }
+    .error { color: #d93838; }
+    .success { color: var(--primary-green); font-weight: 600; }
+
+    .portal-footer {
+      background-color: #1f2937;
+      color: #9ca3af;
+      text-align: center;
+      padding: 18px;
+      font-size: 12px;
+      border-top: 3px solid var(--accent-gold);
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <span>Al-Qalam PDF &amp; Materials Hub</span>
+    <button type="button" class="rep-link-btn" onclick="showCard('repUploadCard')">Class Rep PDF Upload</button>
+  </div>
+
+  <header class="portal-header">
+    <img src="logo.jpg" alt="Al-Qalam Logo" class="portal-logo" onerror="this.style.display='none'" />
+    <h1>Al-Qalam PDF &amp; Materials Hub</h1>
+    <p>Course materials and study resources organized by department and level.</p>
+  </header>
+
+  <main class="main-content">
+    <!-- 1. ENTRY SCREEN -->
+    <div id="entryCard" class="portal-card">
+      <h2 class="card-title">Welcome to Student Material Hub</h2>
+      <p class="card-subtitle">Create an account or log in to access your department courses.</p>
+
+      <div class="auth-row">
+        <button type="button" class="btn" onclick="showCard('registerCard')">Create Account</button>
+        <button type="button" class="btn btn-outline" onclick="showCard('loginCard')">Login</button>
+      </div>
+
+      <div class="email-login-box">
+        <p class="card-subtitle" style="margin-bottom:10px;">Or login with Email / Gmail</p>
+        <div class="form-group">
+          <input type="email" id="quickEmailInput" placeholder="Enter your email or Gmail address" />
+        </div>
+        <button type="button" class="btn btn-outline" onclick="loginWithEmail()">Login with Email / Gmail</button>
+        <div id="entryStatus" class="status-msg"></div>
+      </div>
+    </div>
+
+    <!-- 2. CREATE ACCOUNT -->
+    <div id="registerCard" class="portal-card hidden">
+      <h2 class="card-title">Create Student Account</h2>
+      <p class="card-subtitle">Fill in your details below.</p>
+
+      <div class="form-group">
+        <label for="regNumberInput">Registration Number</label>
+        <input type="text" id="regNumberInput" placeholder="e.g., CIS 23 1075" />
+      </div>
+
+      <div class="form-group">
+        <label for="fullNameInput">Full Name</label>
+        <input type="text" id="fullNameInput" placeholder="Enter your full name" />
+      </div>
+
+      <div class="form-group">
+        <label for="regDeptSelect">Department</label>
+        <select id="regDeptSelect"></select>
+      </div>
+
+      <div class="form-group">
+        <label for="regPasswordInput">Password</label>
+        <input type="password" id="regPasswordInput" placeholder="Create a password" />
+      </div>
+
+      <button type="button" class="btn" onclick="submitRegister()">Create Account &amp; Continue</button>
+      <button type="button" class="btn btn-secondary" onclick="showCard('entryCard')">Back</button>
+      <div id="registerStatus" class="status-msg"></div>
+    </div>
+
+    <!-- 3. LOGIN WITH REG NUMBER & PASSWORD -->
+    <div id="loginCard" class="portal-card hidden">
+      <h2 class="card-title">Student Login</h2>
+      <p class="card-subtitle">Sign in with your registration number and password.</p>
+
+      <div class="form-group">
+        <label for="loginRegInput">Registration Number</label>
+        <input type="text" id="loginRegInput" placeholder="e.g., CIS 23 1075" />
+      </div>
+
+      <div class="form-group">
+        <label for="loginPasswordInput">Password</label>
+        <input type="password" id="loginPasswordInput" placeholder="Enter your password" />
+      </div>
+
+      <button type="button" class="btn" onclick="submitLogin()">Login</button>
+      <button type="button" class="btn btn-secondary" onclick="showCard('entryCard')">Back</button>
+      <div id="loginStatus" class="status-msg"></div>
+    </div>
+
+    <!-- 4. SELECT LEVEL & DEPARTMENT -->
+    <div id="levelDeptCard" class="portal-card hidden">
+      <h2 class="card-title">Select Level &amp; Department</h2>
+      <p class="card-subtitle">Student: <strong id="activeStudentLabel"></strong></p>
+
+      <div class="form-group">
+        <label for="levelSelect">Academic Level</label>
+        <select id="levelSelect">
+          <option value="100 Level">100 Level</option>
+          <option value="200 Level">200 Level</option>
+          <option value="300 Level">300 Level</option>
+          <option value="400 Level">400 Level</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="deptSelect">Department</label>
+        <select id="deptSelect"></select>
+      </div>
+
+      <button type="button" class="btn" onclick="loadCoursesForSelection()">View Courses</button>
+      <button type="button" class="btn btn-secondary" onclick="showCard('entryCard')">Switch Account</button>
+    </div>
+
+    <!-- 5. SELECT COURSE -->
+    <div id="courseCard" class="portal-card hidden">
+      <h2 class="card-title">Select Course</h2>
+      <p class="card-subtitle" id="courseSelectionSummary"></p>
+
+      <div id="courseListBox" class="selection-list"></div>
+
+      <button type="button" class="btn btn-secondary" onclick="showCard('levelDeptCard')">Back to Level &amp; Department</button>
+    </div>
+
+    <!-- 6. ENTER EMAIL AFTER COURSE SELECTION -->
+    <div id="courseEmailCard" class="portal-card hidden">
+      <h2 class="card-title">Enter Your Email</h2>
+      <p class="card-subtitle">Selected Course: <strong id="chosenCourseText"></strong></p>
+
+      <div class="form-group">
+        <label for="courseDeliveryEmail">Email Address</label>
+        <input type="email" id="courseDeliveryEmail" placeholder="e.g., student@gmail.com" />
+      </div>
+
+      <button type="button" class="btn" onclick="confirmCourseEmail()">Continue &amp; View Materials</button>
+      <div id="emailStepStatus" class="status-msg"></div>
+
+      <div id="availablePdfsBox" style="margin-top:16px;"></div>
+
+      <button type="button" class="btn btn-secondary" onclick="showCard('courseCard')">Back to Courses</button>
+    </div>
+
+    <!-- 7. CLASS REP PDF UPLOAD -->
+    <div id="repUploadCard" class="portal-card hidden">
+      <h2 class="card-title">Class Rep PDF Upload</h2>
+      <p class="card-subtitle">Upload course PDFs directly for your department and level.</p>
+
+      <div class="form-group">
+        <label for="repCodeInput">Class Rep Access Code</label>
+        <input type="password" id="repCodeInput" placeholder="Enter Class Rep code" />
+      </div>
+
+      <div class="form-group">
+        <label for="repNameInput">Class Rep Name</label>
+        <input type="text" id="repNameInput" placeholder="e.g., Musa Ibrahim (200L Rep)" />
+      </div>
+
+      <div class="form-group">
+        <label for="repDeptSelect">Department</label>
+        <select id="repDeptSelect"></select>
+      </div>
+
+      <div class="form-group">
+        <label for="repLevelSelect">Level</label>
+        <select id="repLevelSelect">
+          <option value="100 Level">100 Level</option>
+          <option value="200 Level">200 Level</option>
+          <option value="300 Level">300 Level</option>
+          <option value="400 Level">400 Level</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="repCourseSelect">Course</label>
+        <select id="repCourseSelect"></select>
+      </div>
+
+      <div class="form-group">
+        <label for="repTitleInput">Material Title (Optional)</label>
+        <input type="text" id="repTitleInput" placeholder="e.g., COS 201 Lecture Notes & Past Questions" />
+      </div>
+
+      <div class="form-group">
+        <label for="repPdfFile">Select PDF File</label>
+        <input type="file" id="repPdfFile" accept="application/pdf,.pdf" />
+      </div>
+
+      <button type="button" class="btn" onclick="uploadRepPdf()">Upload PDF</button>
+      <button type="button" class="btn btn-secondary" onclick="showCard('entryCard')">Back to Student Portal</button>
+      <div id="repUploadStatus" class="status-msg"></div>
+    </div>
+  </main>
+
+  <footer class="portal-footer">
+    &copy; 2026 Al-Qalam PDF &amp; Materials Hub
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
