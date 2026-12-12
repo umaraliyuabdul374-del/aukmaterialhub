@@ -8,7 +8,6 @@ const cors = require('cors');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const CLASS_REP_CODE = process.env.CLASS_REP_CODE || 'ALQALAM-REP-2026';
 
 const publicDir = path.join(__dirname, 'public');
 const uploadsDir = path.join(__dirname, 'uploads');
@@ -132,19 +131,15 @@ const upload = multer({
 });
 
 app.post('/api/rep/upload', upload.single('pdfFile'), (req, res) => {
-  const { repCode, repName, department, level, courseCode, title } = req.body || {};
-
-  if (String(repCode || '').trim() !== CLASS_REP_CODE) {
-    if (req.file) fs.unlink(req.file.path, () => {});
-    return res.status(403).json({ error: 'Invalid Class Rep access code.' });
-  }
+  const { repRegNumber, repName, department, level, courseCode, title } = req.body || {};
 
   if (!req.file) {
     return res.status(400).json({ error: 'Please attach a PDF file.' });
   }
 
-  if (!department || !level || !courseCode) {
-    return res.status(400).json({ error: 'Department, level, and course are required.' });
+  if (!repRegNumber || !repName || !department || !level || !courseCode) {
+    if (req.file) fs.unlink(req.file.path, () => {});
+    return res.status(400).json({ error: 'Registration number, name, department, level, and course are required.' });
   }
 
   const materials = readJson(materialsFile, []);
@@ -153,10 +148,11 @@ app.post('/api/rep/upload', upload.single('pdfFile'), (req, res) => {
     title: String(title || req.file.originalname).trim(),
     fileName: req.file.filename,
     fileUrl: `/uploads/${req.file.filename}`,
+    repRegNumber: String(repRegNumber).trim().toUpperCase(),
+    uploadedBy: String(repName).trim(),
     department: String(department).trim(),
     level: String(level).trim(),
     courseCode: String(courseCode).trim(),
-    uploadedBy: String(repName || 'Class Rep').trim(),
     uploadedAt: new Date().toISOString()
   };
 

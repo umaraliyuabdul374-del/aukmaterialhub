@@ -322,54 +322,68 @@
       <button type="button" class="btn btn-secondary" onclick="showCard('courseCard')">Back to Courses</button>
     </div>
 
-    <!-- 7. CLASS REP PDF UPLOAD -->
+    <!-- 7. CLASS REP PORTAL (LOGIN ONCE -> UPLOAD DIRECTLY) -->
     <div id="repUploadCard" class="portal-card hidden">
       <h2 class="card-title">Class Rep PDF Upload</h2>
-      <p class="card-subtitle">Upload course PDFs directly for your department and level.</p>
 
-      <div class="form-group">
-        <label for="repCodeInput">Class Rep Access Code</label>
-        <input type="password" id="repCodeInput" placeholder="Enter Class Rep code" />
+      <!-- Shown only on first login (or after clicking Switch Rep) -->
+      <div id="repLoginBox">
+        <p class="card-subtitle">First time here? Log in once with your details.</p>
+
+        <div class="form-group">
+          <label for="repRegInput">Registration Number</label>
+          <input type="text" id="repRegInput" placeholder="e.g., CIS 23 1075" />
+        </div>
+
+        <div class="form-group">
+          <label for="repNameInput">Full Name</label>
+          <input type="text" id="repNameInput" placeholder="Enter your full name" />
+        </div>
+
+        <div class="form-group">
+          <label for="repDeptSelect">Department</label>
+          <select id="repDeptSelect"></select>
+        </div>
+
+        <div class="form-group">
+          <label for="repLevelSelect">Level</label>
+          <select id="repLevelSelect">
+            <option value="100 Level">100 Level</option>
+            <option value="200 Level">200 Level</option>
+            <option value="300 Level">300 Level</option>
+            <option value="400 Level">400 Level</option>
+          </select>
+        </div>
+
+        <button type="button" class="btn" onclick="saveRepLogin()">Continue to Upload</button>
+        <div id="repLoginStatus" class="status-msg"></div>
       </div>
 
-      <div class="form-group">
-        <label for="repNameInput">Class Rep Name</label>
-        <input type="text" id="repNameInput" placeholder="e.g., Musa Ibrahim (200L Rep)" />
+      <!-- Shown after logging in once -->
+      <div id="repUploadFormBox" class="hidden">
+        <p class="card-subtitle" id="repSessionBanner"></p>
+        <button type="button" class="btn btn-outline" style="margin-bottom:14px;" onclick="switchRepAccount()">Switch Class Rep</button>
+
+        <div class="form-group">
+          <label for="repCourseSelect">Course</label>
+          <select id="repCourseSelect"></select>
+        </div>
+
+        <div class="form-group">
+          <label for="repTitleInput">Material Title (Optional)</label>
+          <input type="text" id="repTitleInput" placeholder="e.g., Lecture Note or Past Question" />
+        </div>
+
+        <div class="form-group">
+          <label for="repPdfFile">Select PDF File</label>
+          <input type="file" id="repPdfFile" accept="application/pdf,.pdf" />
+        </div>
+
+        <button type="button" class="btn" onclick="uploadRepPdf()">Upload PDF</button>
+        <div id="repUploadStatus" class="status-msg"></div>
       </div>
 
-      <div class="form-group">
-        <label for="repDeptSelect">Department</label>
-        <select id="repDeptSelect"></select>
-      </div>
-
-      <div class="form-group">
-        <label for="repLevelSelect">Level</label>
-        <select id="repLevelSelect">
-          <option value="100 Level">100 Level</option>
-          <option value="200 Level">200 Level</option>
-          <option value="300 Level">300 Level</option>
-          <option value="400 Level">400 Level</option>
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label for="repCourseSelect">Course</label>
-        <select id="repCourseSelect"></select>
-      </div>
-
-      <div class="form-group">
-        <label for="repTitleInput">Material Title (Optional)</label>
-        <input type="text" id="repTitleInput" placeholder="e.g., COS 201 Lecture Notes & Past Questions" />
-      </div>
-
-      <div class="form-group">
-        <label for="repPdfFile">Select PDF File</label>
-        <input type="file" id="repPdfFile" accept="application/pdf,.pdf" />
-      </div>
-
-      <button type="button" class="btn" onclick="uploadRepPdf()">Upload PDF</button>
       <button type="button" class="btn btn-secondary" onclick="showCard('entryCard')">Back to Student Portal</button>
-      <div id="repUploadStatus" class="status-msg"></div>
     </div>
   </main>
 

@@ -1174,6 +1174,8 @@ let chosenDept = '';
 let chosenLevel = '';
 let chosenCourse = '';
 
+const REP_STORAGE_KEY = 'alqalam_rep_session';
+
 const allCards = [
   'entryCard',
   'registerCard',
@@ -1188,6 +1190,9 @@ function showCard(cardId) {
   allCards.forEach((id) => {
     document.getElementById(id).classList.toggle('hidden', id !== cardId);
   });
+  if (cardId === 'repUploadCard') {
+    renderRepState();
+  }
 }
 
 function getAllDepartments() {
@@ -1210,21 +1215,79 @@ function populateDropdowns() {
   const depts = getAllDepartments();
   ['regDeptSelect', 'deptSelect', 'repDeptSelect'].forEach((selectId) => {
     const el = document.getElementById(selectId);
-    el.innerHTML = depts.map((d) => `<option value="${d}">${d}</option>`).join('');
+    if (el) {
+      el.innerHTML = depts.map((d) => `<option value="${d}">${d}</option>`).join('');
+    }
   });
   syncRepCourses();
 }
 
-function syncRepCourses() {
-  const dept = document.getElementById('repDeptSelect').value;
+// ---------- Class Rep Session & Course Sync ----------
+function getSavedRep() {
+  try {
+    return JSON.parse(localStorage.getItem(REP_STORAGE_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function renderRepState() {
+  const rep = getSavedRep();
+  const loginBox = document.getElementById('repLoginBox');
+  const uploadBox = document.getElementById('repUploadFormBox');
+  if (!loginBox || !uploadBox) return;
+
+  if (!rep) {
+    loginBox.classList.remove('hidden');
+    uploadBox.classList.add('hidden');
+    return;
+  }
+
+  loginBox.classList.add('hidden');
+  uploadBox.classList.remove('hidden');
+  document.getElementById('repSessionBanner').textContent =
+    `${rep.name} (${rep.regNumber}) — ${rep.department}, ${rep.level}`;
+  syncRepCourses(rep.department, rep.level);
+}
+
+function saveRepLogin() {
+  const statusEl = document.getElementById('repLoginStatus');
+  const regNumber = document.getElementById('repRegInput').value.trim().toUpperCase();
+  const name = document.getElementById('repNameInput').value.trim();
+  const department = document.getElementById('repDeptSelect').value;
   const level = document.getElementById('repLevelSelect').value;
+
+  if (!regNumber || !name || !department || !level) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = 'Please fill in Registration Number, Full Name, Department, and Level.';
+    return;
+  }
+
+  statusEl.textContent = '';
+  localStorage.setItem(REP_STORAGE_KEY, JSON.stringify({ regNumber, name, department, level }));
+  renderRepState();
+}
+
+function switchRepAccount() {
+  localStorage.removeItem(REP_STORAGE_KEY);
+  document.getElementById('repUploadStatus').textContent = '';
+  renderRepState();
+}
+
+function syncRepCourses(forcedDept, forcedLevel) {
+  const rep = getSavedRep();
+  const dept = forcedDept || rep?.department || document.getElementById('repDeptSelect')?.value;
+  const level = forcedLevel || rep?.level || document.getElementById('repLevelSelect')?.value;
   const courses = getCoursesFor(dept, level);
   const courseSelect = document.getElementById('repCourseSelect');
+  if (!courseSelect) return;
+
   courseSelect.innerHTML = courses.length
     ? courses.map((c) => `<option value="${c.code}">${c.code}</option>`).join('')
     : '<option value="">No courses listed for this selection</option>';
 }
 
+// ---------- Student Portal ----------
 function enterPortalAs(user) {
   currentUser = user;
   document.getElementById('activeStudentLabel').textContent =
@@ -1410,18 +1473,24 @@ async function confirmCourseEmail() {
 async function uploadRepPdf() {
   const statusEl = document.getElementById('repUploadStatus');
   const fileInput = document.getElementById('repPdfFile');
+  const rep = getSavedRep();
+
+  if (!rep) {
+    renderRepState();
+    return;
+  }
 
   if (!fileInput.files.length) {
     statusEl.className = 'status-msg error';
-    statusEl.textContent = 'Please choose a PDF file first.';
+    statusEl.textContent = 'Please select a PDF file first.';
     return;
   }
 
   const formData = new FormData();
-  formData.append('repCode', document.getElementById('repCodeInput').value);
-  formData.append('repName', document.getElementById('repNameInput').value);
-  formData.append('department', document.getElementById('repDeptSelect').value);
-  formData.append('level', document.getElementById('repLevelSelect').value);
+  formData.append('repRegNumber', rep.regNumber);
+  formData.append('repName', rep.name);
+  formData.append('department', rep.department);
+  formData.append('level', rep.level);
   formData.append('courseCode', document.getElementById('repCourseSelect').value);
   formData.append('title', document.getElementById('repTitleInput').value);
   formData.append('pdfFile', fileInput.files[0]);
@@ -1452,6 +1521,7 @@ async function uploadRepPdf() {
 
 document.addEventListener('DOMContentLoaded', () => {
   populateDropdowns();
-  document.getElementById('repDeptSelect').addEventListener('change', syncRepCourses);
-  document.getElementById('repLevelSelect').addEventListener('change', syncRepCourses);
+  renderRepState();
+  document.getElementById('repDeptSelect')?.addEventListener('change', () => syncRepCourses());
+  document.getElementById('repLevelSelect')?.addEventListener('change', () => syncRepCourses());
 });
