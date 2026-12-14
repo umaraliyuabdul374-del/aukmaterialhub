@@ -1170,11 +1170,10 @@ const universityData = {
     }
 };
 let currentUser = null;
+let currentRep = null;
 let chosenDept = '';
 let chosenLevel = '';
 let chosenCourse = '';
-
-const REP_STORAGE_KEY = 'alqalam_rep_session';
 
 const allCards = [
   'entryCard',
@@ -1191,7 +1190,7 @@ function showCard(cardId) {
     document.getElementById(id).classList.toggle('hidden', id !== cardId);
   });
   if (cardId === 'repUploadCard') {
-    renderRepState();
+    void renderRepState();
   }
 }
 
@@ -1213,71 +1212,128 @@ function getCoursesFor(dept, level) {
 
 function populateDropdowns() {
   const depts = getAllDepartments();
-  ['regDeptSelect', 'deptSelect', 'repDeptSelect'].forEach((selectId) => {
+  ['regDeptSelect', 'deptSelect'].forEach((selectId) => {
     const el = document.getElementById(selectId);
     if (el) {
       el.innerHTML = depts.map((d) => `<option value="${d}">${d}</option>`).join('');
     }
   });
-  syncRepCourses();
 }
 
 // ---------- Class Rep Session & Course Sync ----------
-function getSavedRep() {
-  try {
-    return JSON.parse(localStorage.getItem(REP_STORAGE_KEY) || 'null');
-  } catch {
-    return null;
+async function readApiResponse(response) {
+  if (response.status === 204) return null;
+
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    const endpoint = new URL(response.url);
+    if (response.status === 404 || response.status === 405) {
+      const problem = response.status === 404 ? 'does not have this API route' : 'does not accept this API request';
+      throw new Error(
+        `Server ${endpoint.origin} ${problem}: ${endpoint.pathname}. ` +
+        'Use the Node app at http://localhost:3000 (start.bat), not Live Server or another backend.'
+      );
+    }
+
+    throw new Error(`API request to ${endpoint.origin}${endpoint.pathname} returned a webpage (HTTP ${response.status}).`);
   }
+
+  return response.json();
 }
 
-function renderRepState() {
-  const rep = getSavedRep();
+async function renderRepState() {
   const loginBox = document.getElementById('repLoginBox');
   const uploadBox = document.getElementById('repUploadFormBox');
   if (!loginBox || !uploadBox) return;
 
-  if (!rep) {
+  currentRep = null;
+  loginBox.classList.remove('hidden');
+  uploadBox.classList.add('hidden');
+  const statusEl = document.getElementById('repLoginStatus');
+  statusEl.className = 'status-msg';
+  statusEl.textContent = 'Checking invitation access...';
+
+  try {
+    const res = await fetch('/api/rep/session');
+    const data = await readApiResponse(res);
+    if (res.status === 401) {
+      statusEl.textContent = '';
+      return;
+    }
+    if (!res.ok) {
+      throw new Error(data.error || 'Could not verify the class-rep session.');
+    }
+
+    currentRep = data.rep;
+    statusEl.textContent = '';
+    loginBox.classList.add('hidden');
+    uploadBox.classList.remove('hidden');
+    document.getElementById('repSessionBanner').textContent =
+      `${currentRep.name} (${currentRep.regNumber}) — ${currentRep.department}, ${currentRep.level}`;
+    syncRepCourses(currentRep.department, currentRep.level);
+  } catch (error) {
     loginBox.classList.remove('hidden');
     uploadBox.classList.add('hidden');
-    return;
-  }
-
-  loginBox.classList.add('hidden');
-  uploadBox.classList.remove('hidden');
-  document.getElementById('repSessionBanner').textContent =
-    `${rep.name} (${rep.regNumber}) — ${rep.department}, ${rep.level}`;
-  syncRepCourses(rep.department, rep.level);
-}
-
-function saveRepLogin() {
-  const statusEl = document.getElementById('repLoginStatus');
-  const regNumber = document.getElementById('repRegInput').value.trim().toUpperCase();
-  const name = document.getElementById('repNameInput').value.trim();
-  const department = document.getElementById('repDeptSelect').value;
-  const level = document.getElementById('repLevelSelect').value;
-
-  if (!regNumber || !name || !department || !level) {
     statusEl.className = 'status-msg error';
-    statusEl.textContent = 'Please fill in Registration Number, Full Name, Department, and Level.';
+    statusEl.textContent = error.message || 'Could not verify the class-rep session.';
+  }
+}
+
+async function loginRep() {
+  const statusEl = document.getElementById('repLoginStatus');
+  const email = document.getElementById('repEmailInput').value.trim();
+  const password = document.getElementById('repPasswordInput').value;
+
+  if (!email || !password) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = 'Enter the email address that received your invitation and your password.';
     return;
   }
 
-  statusEl.textContent = '';
-  localStorage.setItem(REP_STORAGE_KEY, JSON.stringify({ regNumber, name, department, level }));
-  renderRepState();
+  statusEl.className = 'status-msg';
+  statusEl.textContent = 'Signing in...';
+  try {
+    const res = await fetch('/api/rep/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await readApiResponse(res);
+    if (!res.ok) {
+      statusEl.className = 'status-msg error';
+      statusEl.textContent = data.error || 'Could not sign in.';
+      return;
+    }
+
+    currentRep = data.rep;
+    document.getElementById('repPasswordInput').value = '';
+    await renderRepState();
+  } catch (error) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = error.message || 'Could not connect to the server. Please try again.';
+  }
 }
 
-function switchRepAccount() {
-  localStorage.removeItem(REP_STORAGE_KEY);
-  document.getElementById('repUploadStatus').textContent = '';
-  renderRepState();
+async function switchRepAccount() {
+  const statusEl = document.getElementById('repUploadStatus');
+  try {
+    const res = await fetch('/api/rep/logout', { method: 'POST' });
+    if (!res.ok && res.status !== 401) {
+      const data = await readApiResponse(res);
+      throw new Error(data.error || 'Could not log out.');
+    }
+    currentRep = null;
+    document.getElementById('repUploadStatus').textContent = '';
+    await renderRepState();
+  } catch (error) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = error.message || 'Could not log out.';
+  }
 }
 
 function syncRepCourses(forcedDept, forcedLevel) {
-  const rep = getSavedRep();
-  const dept = forcedDept || rep?.department || document.getElementById('repDeptSelect')?.value;
-  const level = forcedLevel || rep?.level || document.getElementById('repLevelSelect')?.value;
+  const dept = forcedDept || currentRep?.department;
+  const level = forcedLevel || currentRep?.level;
   const courses = getCoursesFor(dept, level);
   const courseSelect = document.getElementById('repCourseSelect');
   if (!courseSelect) return;
@@ -1319,7 +1375,7 @@ async function submitRegister() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
-    const data = await res.json();
+    const data = await readApiResponse(res);
     if (!res.ok) {
       statusEl.className = 'status-msg error';
       statusEl.textContent = data.error || 'Could not create account.';
@@ -1375,7 +1431,7 @@ async function loginWithEmail() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, provider: 'email_or_gmail' })
     });
-    const data = await res.json();
+    const data = await readApiResponse(res);
     if (!res.ok) {
       statusEl.className = 'status-msg error';
       statusEl.textContent = data.error || 'Invalid email.';
@@ -1383,9 +1439,11 @@ async function loginWithEmail() {
     }
     statusEl.textContent = '';
     enterPortalAs(data.user);
-  } catch {
+  } catch (error) {
     statusEl.className = 'status-msg error';
-    statusEl.textContent = 'Network error.';
+    statusEl.textContent = error.message === 'Failed to fetch'
+      ? 'Cannot reach the backend. Start it with start.bat and open http://localhost:3000 (not Live Server or a file:// page).'
+      : error.message || 'Could not sign in. Please try again.';
   }
 }
 
@@ -1473,10 +1531,9 @@ async function confirmCourseEmail() {
 async function uploadRepPdf() {
   const statusEl = document.getElementById('repUploadStatus');
   const fileInput = document.getElementById('repPdfFile');
-  const rep = getSavedRep();
 
-  if (!rep) {
-    renderRepState();
+  if (!currentRep) {
+    await renderRepState();
     return;
   }
 
@@ -1487,10 +1544,6 @@ async function uploadRepPdf() {
   }
 
   const formData = new FormData();
-  formData.append('repRegNumber', rep.regNumber);
-  formData.append('repName', rep.name);
-  formData.append('department', rep.department);
-  formData.append('level', rep.level);
   formData.append('courseCode', document.getElementById('repCourseSelect').value);
   formData.append('title', document.getElementById('repTitleInput').value);
   formData.append('pdfFile', fileInput.files[0]);
@@ -1521,7 +1574,4 @@ async function uploadRepPdf() {
 
 document.addEventListener('DOMContentLoaded', () => {
   populateDropdowns();
-  renderRepState();
-  document.getElementById('repDeptSelect')?.addEventListener('change', () => syncRepCourses());
-  document.getElementById('repLevelSelect')?.addEventListener('change', () => syncRepCourses());
 });

@@ -326,43 +326,28 @@
     <div id="repUploadCard" class="portal-card hidden">
       <h2 class="card-title">Class Rep PDF Upload</h2>
 
-      <!-- Shown only on first login (or after clicking Switch Rep) -->
+      <!-- Shown when no server-authenticated rep session exists -->
       <div id="repLoginBox">
-        <p class="card-subtitle">First time here? Log in once with your details.</p>
+        <p class="card-subtitle">Use the email and password you set after accepting your class-rep invitation. Admin login details do not work here.</p>
 
         <div class="form-group">
-          <label for="repRegInput">Registration Number</label>
-          <input type="text" id="repRegInput" placeholder="e.g., CIS 23 1075" />
+          <label for="repEmailInput">Invited Email</label>
+          <input type="email" id="repEmailInput" autocomplete="username" placeholder="Email address from your invitation" />
         </div>
 
         <div class="form-group">
-          <label for="repNameInput">Full Name</label>
-          <input type="text" id="repNameInput" placeholder="Enter your full name" />
+          <label for="repPasswordInput">Password</label>
+          <input type="password" id="repPasswordInput" autocomplete="current-password" placeholder="Password set from your invitation" />
         </div>
 
-        <div class="form-group">
-          <label for="repDeptSelect">Department</label>
-          <select id="repDeptSelect"></select>
-        </div>
-
-        <div class="form-group">
-          <label for="repLevelSelect">Level</label>
-          <select id="repLevelSelect">
-            <option value="100 Level">100 Level</option>
-            <option value="200 Level">200 Level</option>
-            <option value="300 Level">300 Level</option>
-            <option value="400 Level">400 Level</option>
-          </select>
-        </div>
-
-        <button type="button" class="btn" onclick="saveRepLogin()">Continue to Upload</button>
+        <button type="button" class="btn" onclick="loginRep()">Log In</button>
         <div id="repLoginStatus" class="status-msg"></div>
       </div>
 
-      <!-- Shown after logging in once -->
+      <!-- Shown only after the backend confirms the rep session -->
       <div id="repUploadFormBox" class="hidden">
         <p class="card-subtitle" id="repSessionBanner"></p>
-        <button type="button" class="btn btn-outline" style="margin-bottom:14px;" onclick="switchRepAccount()">Switch Class Rep</button>
+        <button type="button" class="btn btn-outline" style="margin-bottom:14px;" onclick="switchRepAccount()">Log Out</button>
 
         <div class="form-group">
           <label for="repCourseSelect">Course</label>

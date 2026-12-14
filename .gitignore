@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.*
+!.env.example
+/data/
+/uploads/
+/aleeyus/uploads/
+/aleeyus/materials.db
+/.venv/
+__pycache__/
+*.py[cod]

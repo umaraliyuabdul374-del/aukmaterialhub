@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Accept Class Rep Invitation | Al-Qalam</title>
+  <style>
+    * { box-sizing: border-box; font-family: "Segoe UI", Arial, sans-serif; }
+    body { margin: 0; padding: 32px 16px; background: #f4f7f6; color: #333; }
+    main { max-width: 480px; margin: 0 auto; padding: 28px; background: #fff; border: 1px solid #d1d5db; border-top: 5px solid #006633; border-radius: 8px; }
+    h1 { margin-top: 0; color: #006633; font-size: 22px; }
+    p { color: #666; line-height: 1.5; }
+    label { display: block; margin: 14px 0 6px; font-size: 14px; font-weight: 600; }
+    input { width: 100%; padding: 11px 12px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 14px; }
+    button { width: 100%; margin-top: 20px; padding: 12px; border: 0; border-radius: 4px; background: #006633; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+    #status { min-height: 20px; margin-top: 14px; }
+    .error { color: #d93838; }
+    .success { color: #006633; }
+    a { color: #006633; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Accept Class Rep Invitation</h1>
+    <p>Create a password to activate the invited class-rep account.</p>
+    <form id="acceptForm">
+      <label for="password">Password (at least 12 characters)</label>
+      <input id="password" type="password" autocomplete="new-password" minlength="12" required />
+
+      <label for="confirmPassword">Confirm password</label>
+      <input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" required />
+
+      <button type="submit">Activate account</button>
+      <p id="status" role="status" aria-live="polite"></p>
+    </form>
+    <a href="/">Return to the hub</a>
+  </main>
+  <script src="rep-invite.js"></script>
+</body>
+</html>
