@@ -1694,3 +1694,64 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   void restoreStudentSession();
 });
+
+let deferredInstallPrompt = null;
+const installAppButton = document.getElementById('installAppButton');
+const installHelpMessage = document.getElementById('installHelpMessage');
+
+function setInstallButtonVisible(visible) {
+  installAppButton.hidden = !visible;
+  installAppButton.classList.toggle('hidden', !visible);
+}
+
+if (installAppButton && installHelpMessage) {
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+    || navigator.standalone === true;
+
+  if (isIos && !isStandalone) {
+    setInstallButtonVisible(true);
+    installAppButton.textContent = 'Add to Home Screen';
+  }
+
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    setInstallButtonVisible(true);
+    installAppButton.textContent = 'Install App';
+  });
+
+  installAppButton.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) {
+      installHelpMessage.textContent = "On iPhone or iPad, open Safari's Share menu and choose Add to Home Screen.";
+      installHelpMessage.classList.remove('hidden');
+      return;
+    }
+
+    const installPrompt = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    installAppButton.disabled = true;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      installHelpMessage.textContent = choice.outcome === 'accepted'
+        ? 'Al-Qalam Hub was added to your home screen.'
+        : 'Installation was canceled. You can try again from your browser menu.';
+    } catch (error) {
+      console.error('Could not start the app installation prompt.', error);
+      installHelpMessage.textContent = 'Could not start installation. Try using your browser menu.';
+    } finally {
+      setInstallButtonVisible(false);
+      installAppButton.disabled = false;
+      installHelpMessage.classList.remove('hidden');
+    }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    setInstallButtonVisible(false);
+    installHelpMessage.textContent = 'Al-Qalam Hub is installed.';
+    installHelpMessage.classList.remove('hidden');
+  });
+}

@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Al-Qalam PDF &amp; Materials Hub</title>
+  <meta name="theme-color" content="#123c2a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Al-Qalam Hub" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
   <style>
     :root {
       --primary-green: #167347;
@@ -47,6 +54,7 @@
 
     .top-bar-brand { display: inline-flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
     .graduation-cap-icon { width: 23px; height: 23px; flex: 0 0 23px; color: var(--accent-gold); }
+    .install-help-message { flex-basis: 100%; margin: 0; color: #f3dfa9; font-size: 12px; line-height: 1.5; }
 
     .rep-link-btn {
       display: inline-block;
@@ -315,7 +323,7 @@
     @media (max-width: 560px) {
       .top-bar { padding: 9px 14px; }
       .top-bar > span { font-size: 11px; }
-      .top-bar-actions { gap: 6px; }
+      .top-bar-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
       .rep-link-btn { padding: 7px 8px; font-size: 10px; }
       .portal-header { padding: 17px 16px; }
       .portal-logo { width: 46px; height: 46px; flex-basis: 46px; }
@@ -351,7 +359,9 @@
     <div class="top-bar-actions">
       <button type="button" class="rep-link-btn" onclick="showCard('repUploadCard')">Class Rep PDF Upload</button>
       <a class="rep-link-btn" href="/admin.html">Admin Console</a>
+      <button type="button" id="installAppButton" class="rep-link-btn hidden" aria-describedby="installHelpMessage">Install App</button>
     </div>
+    <p id="installHelpMessage" class="install-help-message hidden" role="status" aria-live="polite"></p>
   </div>
 
   <header class="portal-header">
