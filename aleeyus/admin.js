@@ -27,6 +27,17 @@ const breadcrumbCurrent = document.getElementById('breadcrumbCurrent');
 const pendingNavCount = document.getElementById('pendingNavCount');
 let currentAdmin = null;
 let invitations = [];
+let inviteDialogOpener = null;
+
+document.querySelectorAll('[data-toggle-password]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const input = document.getElementById(button.dataset.togglePassword);
+    const shouldShow = input.type === 'password';
+    input.type = shouldShow ? 'text' : 'password';
+    button.setAttribute('aria-label', shouldShow ? 'Hide password' : 'Show password');
+    button.title = shouldShow ? 'Hide password' : 'Show password';
+  });
+});
 
 const viewCopy = {
   overview: {
@@ -312,6 +323,7 @@ async function refreshWorkspace() {
 }
 
 function openInviteDialog() {
+  inviteDialogOpener = document.activeElement;
   inviteDialog.classList.remove('hidden');
   document.body.style.overflow = 'hidden';
   setStatus(inviteStatus, '');
@@ -323,6 +335,7 @@ function closeInviteDialog() {
   inviteDialog.classList.add('hidden');
   document.body.style.overflow = '';
   setStatus(inviteStatus, '');
+  if (inviteDialogOpener instanceof HTMLElement) inviteDialogOpener.focus();
 }
 
 loginForm.addEventListener('submit', async (event) => {
@@ -379,8 +392,25 @@ inviteDialog.addEventListener('click', (event) => {
   if (event.target === inviteDialog) closeInviteDialog();
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !inviteDialog.classList.contains('hidden')) {
+  if (inviteDialog.classList.contains('hidden')) return;
+  if (event.key === 'Escape') {
     closeInviteDialog();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+
+  const focusable = [...inviteDialog.querySelectorAll(
+    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+  )];
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
   }
 });
 

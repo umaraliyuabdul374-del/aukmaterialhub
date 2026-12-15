@@ -1191,8 +1191,11 @@ function showCard(cardId) {
   allCards.forEach((id) => {
     document.getElementById(id).classList.toggle('hidden', id !== cardId);
   });
+  const isAuthScreen = ['entryCard', 'registerCard', 'loginCard', 'legacyLoginCard'].includes(cardId);
+  document.getElementById('portalIntro').classList.toggle('hidden', !isAuthScreen);
+  document.querySelector('.main-content').classList.toggle('single-column', !isAuthScreen);
   if (cardId === 'loginCard') {
-    renderRememberedStudentEmails(document.getElementById('loginEmailInput').value);
+    renderRememberedStudentEmails();
   }
   if (cardId === 'repUploadCard') {
     void renderRepState();
@@ -1238,56 +1241,27 @@ function rememberStudentEmail(email) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return;
   const emails = getRememberedStudentEmails().filter((savedEmail) => savedEmail !== cleanEmail);
   saveRememberedStudentEmails([cleanEmail, ...emails]);
-  renderRememberedStudentEmails(document.getElementById('loginEmailInput').value);
-}
-
-function forgetRememberedStudentEmail(email) {
-  const emails = getRememberedStudentEmails().filter((savedEmail) => savedEmail !== email);
-  saveRememberedStudentEmails(emails);
-  renderRememberedStudentEmails(document.getElementById('loginEmailInput').value);
+  renderRememberedStudentEmails();
 }
 
 function clearRememberedStudentEmails() {
   saveRememberedStudentEmails([]);
-  renderRememberedStudentEmails(document.getElementById('loginEmailInput').value);
+  renderRememberedStudentEmails();
 }
 
-function renderRememberedStudentEmails(filter = '') {
+function renderRememberedStudentEmails() {
   const wrapper = document.getElementById('rememberedEmailSuggestions');
-  const list = document.getElementById('rememberedEmailList');
-  const emailInput = document.getElementById('loginEmailInput');
-  if (!wrapper || !list || !emailInput) return;
+  const options = document.getElementById('rememberedStudentEmailOptions');
+  if (!wrapper || !options) return;
 
-  const query = filter.trim().toLowerCase();
-  const emails = getRememberedStudentEmails().filter((email) => email.startsWith(query));
-  list.replaceChildren();
+  const emails = getRememberedStudentEmails();
+  options.replaceChildren();
   wrapper.classList.toggle('hidden', emails.length === 0);
 
   emails.forEach((email) => {
-    const row = document.createElement('div');
-    row.className = 'remembered-email-option';
-
-    const selectButton = document.createElement('button');
-    selectButton.type = 'button';
-    selectButton.className = 'remembered-email-select';
-    selectButton.textContent = email;
-    selectButton.setAttribute('aria-label', `Use ${email}`);
-    selectButton.addEventListener('click', () => {
-      emailInput.value = email;
-      wrapper.classList.add('hidden');
-      document.getElementById('loginPasswordInput').focus();
-    });
-
-    const removeButton = document.createElement('button');
-    removeButton.type = 'button';
-    removeButton.className = 'remembered-email-remove';
-    removeButton.textContent = '×';
-    removeButton.setAttribute('aria-label', `Forget ${email}`);
-    removeButton.title = `Forget ${email}`;
-    removeButton.addEventListener('click', () => forgetRememberedStudentEmail(email));
-
-    row.append(selectButton, removeButton);
-    list.append(row);
+    const option = document.createElement('option');
+    option.value = email;
+    options.append(option);
   });
 }
 
@@ -1712,11 +1686,11 @@ async function uploadRepPdf() {
 
 document.addEventListener('DOMContentLoaded', () => {
   populateDropdowns();
-  document.getElementById('loginEmailInput').addEventListener('input', (event) => {
-    renderRememberedStudentEmails(event.target.value);
+  document.getElementById('loginEmailInput').addEventListener('input', () => {
+    renderRememberedStudentEmails();
   });
-  document.getElementById('loginEmailInput').addEventListener('focus', (event) => {
-    renderRememberedStudentEmails(event.target.value);
+  document.getElementById('loginEmailInput').addEventListener('focus', () => {
+    renderRememberedStudentEmails();
   });
   void restoreStudentSession();
 });

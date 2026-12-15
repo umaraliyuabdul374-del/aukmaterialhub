@@ -69,9 +69,9 @@
     .login-panel {
       grid-column: 2;
       width: 100%;
-      padding: 30px;
+      padding: 34px;
       border: 1px solid var(--border);
-      border-radius: 16px;
+      border-radius: 18px;
       background: var(--white);
       box-shadow: var(--shadow);
     }
@@ -98,6 +98,24 @@
     }
     input::placeholder, textarea::placeholder { color: #98a49c; }
     textarea { min-height: 125px; resize: vertical; line-height: 1.5; }
+    .password-field { position: relative; }
+    .password-field input { padding-right: 48px; }
+    .password-toggle {
+      position: absolute;
+      top: 50%;
+      right: 9px;
+      display: grid;
+      width: 32px;
+      height: 32px;
+      place-items: center;
+      transform: translateY(-50%);
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-muted);
+    }
+    .password-toggle:hover { background: var(--green-100); color: var(--green-700); }
+    .password-toggle svg { width: 19px; height: 19px; }
     .primary-button, .secondary-button, .danger-button {
       min-height: 40px;
       border: 1px solid transparent;
@@ -396,6 +414,9 @@
       .dialog-actions { align-items: stretch; flex-direction: column-reverse; }
       .dialog-actions .primary-button, .dialog-actions .secondary-button { width: 100%; }
     }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+    }
   </style>
 </head>
 <body>
@@ -409,11 +430,16 @@
       <p class="eyebrow">Administrator access</p>
       <h2 id="loginTitle">Sign in to your console</h2>
       <p class="hint">Manage class-rep invitations and review hub activity.</p>
-      <form id="loginForm">
+      <form id="loginForm" autocomplete="on">
         <label for="adminEmail">Admin email</label>
-        <input id="adminEmail" type="email" autocomplete="username" placeholder="admin@example.com" required />
+        <input id="adminEmail" name="username" type="email" autocomplete="username" placeholder="admin@example.com" required />
         <label for="adminPassword">Password</label>
-        <input id="adminPassword" type="password" autocomplete="current-password" required />
+        <div class="password-field">
+          <input id="adminPassword" name="password" type="password" autocomplete="current-password" required />
+          <button type="button" class="password-toggle" data-toggle-password="adminPassword" aria-label="Show password" title="Show password">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          </button>
+        </div>
         <button id="loginButton" class="primary-button wide" type="submit">Sign in securely</button>
         <p id="loginStatus" class="status" role="status" aria-live="polite"></p>
       </form>

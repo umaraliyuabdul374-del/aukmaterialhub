@@ -6,14 +6,14 @@
   <title>Al-Qalam PDF &amp; Materials Hub</title>
   <style>
     :root {
-      --primary-green: #006633;
-      --primary-dark: #004d26;
+      --primary-green: #167347;
+      --primary-dark: #123c2a;
       --accent-gold: #c5a059;
-      --bg-light: #f4f7f6;
+      --bg-light: #f5f7f5;
       --card-bg: #ffffff;
-      --text-main: #333333;
-      --text-muted: #666666;
-      --border-color: #d1d5db;
+      --text-main: #17251d;
+      --text-muted: #68776e;
+      --border-color: #e1e8e3;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
@@ -24,77 +24,101 @@
       display: flex;
       flex-direction: column;
       min-height: 100vh;
+      background-image: radial-gradient(ellipse at 10% 12%, rgba(197, 160, 89, .08), transparent 30%);
     }
 
     .top-bar {
-      background-color: var(--primary-green);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      min-height: 58px;
+      background-color: var(--primary-dark);
       color: #fff;
-      padding: 8px 16px;
+      padding: 9px max(20px, calc((100% - 1200px) / 2));
       font-size: 13px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 8px;
-      border-bottom: 3px solid var(--accent-gold);
+      border-bottom: 2px solid var(--accent-gold);
+      box-shadow: 0 5px 18px rgba(18, 60, 42, .12);
     }
 
     .rep-link-btn {
       display: inline-block;
       background: rgba(255, 255, 255, 0.15);
       color: #fff;
-      border: 1px solid var(--accent-gold);
-      padding: 4px 10px;
-      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, .26);
+      padding: 8px 12px;
+      border-radius: 8px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       text-decoration: none;
+      transition: background .16s ease, border-color .16s ease;
     }
-    .rep-link-btn:hover { background: rgba(255, 255, 255, 0.25); }
+    .rep-link-btn:hover { background: rgba(255, 255, 255, 0.25); border-color: var(--accent-gold); }
     .top-bar-actions { display: flex; align-items: center; gap: 8px; }
 
     .portal-header {
-      background-color: #fff;
-      padding: 26px 16px;
-      text-align: center;
+      padding: 22px 24px;
+      background: #fff;
       border-bottom: 1px solid var(--border-color);
     }
 
+    .brand-lockup { display: flex; max-width: 1200px; align-items: center; gap: 15px; margin: 0 auto; }
     .portal-logo {
-      width: 82px;
-      height: 82px;
+      width: 58px;
+      height: 58px;
+      flex: 0 0 58px;
       object-fit: cover;
       border-radius: 50%;
-      border: 3px solid var(--accent-gold);
-      margin-bottom: 10px;
+      border: 2px solid var(--accent-gold);
+      background: #fff;
     }
 
-    .portal-header h1 { font-size: 22px; color: var(--primary-green); margin-bottom: 4px; }
-    .portal-header p { font-size: 14px; color: var(--text-muted); }
+    .portal-brand-copy { min-width: 0; }
+    .portal-brand-copy .portal-eyebrow { margin-bottom: 4px; }
+    .portal-header h1 { margin-bottom: 3px; color: var(--primary-dark); font-size: 20px; letter-spacing: -.025em; }
+    .portal-header p { color: var(--text-muted); font-size: 13px; }
+    .portal-eyebrow { color: #8a6c2d; font-size: 10px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
 
     .main-content {
       flex: 1;
-      display: flex;
-      flex-direction: column;
+      display: grid;
+      width: min(1200px, calc(100% - 48px));
+      grid-template-columns: minmax(0, 1fr) minmax(390px, 520px);
       align-items: center;
-      padding: 32px 16px;
-      gap: 20px;
+      gap: clamp(36px, 7vw, 92px);
+      margin: 0 auto;
+      padding: 54px 0;
     }
 
+    .portal-intro { grid-column: 1; padding: 12px 0; }
+    .portal-intro h2 { max-width: 600px; margin: 13px 0 14px; color: var(--primary-dark); font-size: clamp(34px, 4vw, 52px); font-weight: 750; letter-spacing: -.055em; line-height: 1.08; }
+    .portal-intro h2 span { color: var(--primary-green); }
+    .portal-intro-copy { max-width: 510px; color: var(--text-muted); font-size: 16px; line-height: 1.7; }
+    .portal-highlights { display: grid; gap: 15px; margin-top: 30px; }
+    .portal-highlight { display: flex; align-items: center; gap: 12px; }
+    .highlight-number { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border: 1px solid #dfe9e2; border-radius: 11px; background: #fff; color: var(--primary-green); font-size: 11px; font-weight: 800; }
+    .highlight-copy { display: grid; gap: 3px; }
+    .highlight-copy strong { color: #294334; font-size: 13px; }
+    .highlight-copy span { color: var(--text-muted); font-size: 12px; }
+
     .portal-card {
+      grid-column: 2;
       width: 100%;
       max-width: 520px;
       background-color: var(--card-bg);
       border: 1px solid var(--border-color);
-      border-top: 5px solid var(--primary-green);
-      border-radius: 8px;
-      padding: 28px;
-      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.06);
+      border-radius: 16px;
+      padding: 30px;
+      box-shadow: 0 20px 55px rgba(27, 55, 37, .09);
     }
 
-    .card-title { font-size: 18px; color: var(--primary-green); text-align: center; margin-bottom: 6px; }
-    .card-subtitle { font-size: 13px; color: var(--text-muted); text-align: center; margin-bottom: 20px; }
+    .card-title { margin-bottom: 7px; color: var(--primary-dark); font-size: 22px; letter-spacing: -.025em; }
+    .card-subtitle { margin-bottom: 22px; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
 
     .auth-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
 
@@ -103,32 +127,39 @@
       background-color: var(--primary-green);
       color: #fff;
       border: none;
-      padding: 12px 14px;
-      border-radius: 4px;
+      min-height: 46px;
+      padding: 12px 16px;
+      border-radius: 9px;
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
+      transition: background .16s ease, transform .16s ease, box-shadow .16s ease;
     }
-    .btn:hover { background-color: var(--primary-dark); }
-    .btn-secondary { background-color: #6b7280; margin-top: 10px; }
-    .btn-secondary:hover { background-color: #4b5563; }
+    .btn:hover { background-color: var(--primary-dark); box-shadow: 0 7px 16px rgba(18, 60, 42, .16); transform: translateY(-1px); }
+    .btn-secondary { background-color: #f1f5f2; color: #355442; border: 1px solid var(--border-color); margin-top: 10px; }
+    .btn-secondary:hover { background-color: #e7efe9; color: var(--primary-dark); }
     .btn-outline {
       background-color: #fff;
       color: var(--primary-green);
       border: 1px solid var(--primary-green);
     }
-    .btn-outline:hover { background-color: #e8f5e9; }
+    .btn-outline:hover { background-color: #eef6f0; }
 
     .form-group { margin-bottom: 14px; }
-    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    label { display: block; color: #34483c; font-size: 13px; font-weight: 650; margin-bottom: 7px; }
     input, select {
       width: 100%;
-      padding: 11px 12px;
-      border: 1px solid var(--border-color);
-      border-radius: 4px;
+      min-height: 46px;
+      padding: 11px 13px;
+      border: 1px solid #cbd7cf;
+      border-radius: 9px;
       font-size: 14px;
       background: #fff;
+      color: var(--text-main);
+      transition: border-color .15s ease, box-shadow .15s ease;
     }
+    input::placeholder { color: #98a49c; }
+    input:focus, select:focus { border-color: var(--primary-green); box-shadow: 0 0 0 3px rgba(22, 115, 71, .12); outline: none; }
 
     .password-field { position: relative; }
     .password-field input { padding-right: 46px; }
@@ -147,7 +178,7 @@
       background: transparent;
       cursor: pointer;
     }
-    .password-toggle:hover { color: var(--primary-green); background: #f1f5f9; }
+    .password-toggle:hover { color: var(--primary-green); background: #edf4ef; }
     .password-toggle svg { width: 19px; height: 19px; }
 
     .auth-divider {
@@ -181,7 +212,7 @@
     .google-auth:disabled { cursor: not-allowed; opacity: .72; }
     .google-mark { width: 20px; height: 20px; flex: 0 0 20px; }
     .auth-note { margin-top: 8px; color: var(--text-muted); font-size: 12px; text-align: center; }
-    .auth-switch { margin-top: 18px; color: var(--text-muted); font-size: 13px; text-align: center; }
+    .auth-switch { margin-top: 15px; color: var(--text-muted); font-size: 13px; text-align: center; }
     .auth-switch button {
       padding: 0;
       border: 0;
@@ -197,12 +228,11 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 6px;
+      gap: 8px;
       color: var(--text-muted);
       font-size: 12px;
     }
-    .remembered-email-heading button,
-    .remembered-email-remove {
+    .remembered-email-heading button {
       padding: 3px 6px;
       border: 0;
       background: transparent;
@@ -210,29 +240,8 @@
       font: inherit;
       cursor: pointer;
     }
-    .remembered-email-list { display: grid; gap: 6px; }
-    .remembered-email-option {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border: 1px solid var(--border-color);
-      border-radius: 4px;
-      background: #f8fafc;
-    }
-    .remembered-email-option:hover { border-color: var(--primary-green); background: #f0f7f3; }
-    .remembered-email-select {
-      flex: 1;
-      padding: 8px 10px;
-      border: 0;
-      background: transparent;
-      color: var(--text-main);
-      font-size: 13px;
-      text-align: left;
-      cursor: pointer;
-    }
-    .remembered-email-remove { color: var(--text-muted); font-size: 17px; }
     .session-note { margin: 8px 0 14px; color: var(--text-muted); font-size: 12px; text-align: center; }
-    :focus-visible { outline: 3px solid rgba(0, 102, 51, .28); outline-offset: 2px; }
+    :focus-visible { outline: 3px solid rgba(22, 115, 71, .28); outline-offset: 2px; }
 
     .selection-list {
       display: flex;
@@ -250,7 +259,7 @@
       border: 1px solid var(--border-color);
       color: var(--primary-green);
       padding: 12px 14px;
-      border-radius: 6px;
+      border-radius: 10px;
       font-weight: 600;
       font-size: 14px;
       cursor: pointer;
@@ -258,13 +267,13 @@
       justify-content: space-between;
       align-items: center;
     }
-    .item-btn:hover { background: #e8f5e9; border-color: var(--primary-green); }
+    .item-btn:hover { background: #eef6f0; border-color: var(--primary-green); }
 
     .material-item {
-      background: #fdfbf7;
-      border: 1px solid var(--accent-gold);
+      background: #fff;
+      border: 1px solid var(--border-color);
       padding: 12px;
-      border-radius: 6px;
+      border-radius: 10px;
       margin-bottom: 10px;
       display: flex;
       justify-content: space-between;
@@ -273,20 +282,57 @@
       font-size: 13px;
     }
 
-    .status-msg { margin-top: 12px; font-size: 13px; text-align: center; min-height: 18px; }
+    .status-msg { margin-top: 12px; font-size: 13px; text-align: left; min-height: 18px; line-height: 1.5; }
     .error { color: #d93838; }
     .success { color: var(--primary-green); font-weight: 600; }
 
     .portal-footer {
-      background-color: #1f2937;
-      color: #9ca3af;
+      background-color: var(--primary-dark);
+      color: #c7d7cc;
       text-align: center;
-      padding: 18px;
+      padding: 16px;
       font-size: 12px;
-      border-top: 3px solid var(--accent-gold);
+      border-top: 2px solid var(--accent-gold);
     }
 
     .hidden { display: none !important; }
+    .main-content.single-column { display: flex; justify-content: center; width: 100%; padding: 38px 24px; }
+    .main-content.single-column .portal-card { grid-column: auto; }
+
+    @media (max-width: 900px) {
+      .main-content { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 34px 0; }
+      .portal-intro, .portal-card { grid-column: 1; }
+      .portal-intro { grid-row: 2; padding: 0 8px; }
+      .portal-intro h2 { max-width: 650px; font-size: clamp(32px, 6vw, 44px); }
+      .portal-intro-copy { max-width: 680px; }
+      .portal-highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+      .portal-card { grid-row: 1; justify-self: center; }
+    }
+
+    @media (max-width: 560px) {
+      .top-bar { padding: 9px 14px; }
+      .top-bar > span { font-size: 11px; }
+      .top-bar-actions { gap: 6px; }
+      .rep-link-btn { padding: 7px 8px; font-size: 10px; }
+      .portal-header { padding: 17px 16px; }
+      .portal-logo { width: 46px; height: 46px; flex-basis: 46px; }
+      .portal-header h1 { font-size: 16px; }
+      .portal-header p { font-size: 11px; }
+      .portal-brand-copy .portal-eyebrow { font-size: 9px; }
+      .main-content { width: calc(100% - 28px); padding: 28px 0; }
+      .main-content.single-column { width: 100%; padding: 24px 14px; }
+      .portal-intro { padding: 0 2px; }
+      .portal-intro h2 { margin: 9px 0 10px; font-size: 34px; }
+      .portal-intro-copy { font-size: 14px; }
+      .portal-highlights { grid-template-columns: 1fr; gap: 10px; margin-top: 17px; }
+      .portal-card { padding: 22px 19px; border-radius: 14px; }
+      .card-title { font-size: 20px; }
+      .material-item { align-items: flex-start; flex-direction: column; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+    }
   </style>
 </head>
 <body>
@@ -299,12 +345,33 @@
   </div>
 
   <header class="portal-header">
-    <img src="logo.jpg" alt="Al-Qalam Logo" class="portal-logo" onerror="this.style.display='none'" />
-    <h1>Al-Qalam PDF &amp; Materials Hub</h1>
-    <p>Course materials and study resources organized by department and level.</p>
+    <div class="brand-lockup">
+      <img src="logo.jpg" alt="Al-Qalam Logo" class="portal-logo" onerror="this.style.display='none'" />
+      <div class="portal-brand-copy">
+        <p class="portal-eyebrow">AL-QALAM STUDENT HUB</p>
+        <h1>PDF &amp; Materials Hub</h1>
+        <p>Course resources, organized by department and level.</p>
+      </div>
+    </div>
   </header>
 
   <main class="main-content">
+    <section id="portalIntro" class="portal-intro" aria-label="Student hub introduction">
+      <p class="portal-eyebrow">YOUR STUDY WORKSPACE</p>
+      <h2>Find the right course material.<br /><span>Get back to learning.</span></h2>
+      <p class="portal-intro-copy">A clear, course-focused place for lecture notes and study resources shared by your class representatives.</p>
+      <div class="portal-highlights">
+        <div class="portal-highlight">
+          <span class="highlight-number" aria-hidden="true">01</span>
+          <div class="highlight-copy"><strong>Browse by course</strong><span>Choose your department and level.</span></div>
+        </div>
+        <div class="portal-highlight">
+          <span class="highlight-number" aria-hidden="true">02</span>
+          <div class="highlight-copy"><strong>Open course materials</strong><span>Find available PDFs in one place.</span></div>
+        </div>
+      </div>
+    </section>
+
     <!-- 1. ENTRY SCREEN -->
     <div id="entryCard" class="portal-card">
       <h2 class="card-title">Welcome to Student Material Hub</h2>
@@ -331,40 +398,42 @@
       <h2 class="card-title">Create Student Account</h2>
       <p class="card-subtitle">Fill in your details below.</p>
 
-      <div class="form-group">
-        <label for="regNumberInput">Registration Number</label>
-        <input type="text" id="regNumberInput" placeholder="e.g., CIS 23 1075" />
-      </div>
-
-      <div class="form-group">
-        <label for="fullNameInput">Full Name</label>
-        <input type="text" id="fullNameInput" placeholder="Enter your full name" />
-      </div>
-
-      <div class="form-group">
-        <label for="regEmailInput">Email Address</label>
-        <input type="email" id="regEmailInput" autocomplete="email" placeholder="you@example.com" required />
-      </div>
-
-      <div class="form-group">
-        <label for="regDeptSelect">Department</label>
-        <select id="regDeptSelect"></select>
-      </div>
-
-      <div class="form-group">
-        <label for="regPasswordInput">Password</label>
-        <div class="password-field">
-          <input type="password" id="regPasswordInput" autocomplete="new-password" placeholder="Create a password" />
-          <button type="button" class="password-toggle" aria-label="Show password" title="Show password" onclick="togglePasswordVisibility('regPasswordInput', this)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-          </button>
+      <form id="studentRegistrationForm" action="/api/auth/register" method="post" autocomplete="on" onsubmit="submitRegister(); return false;">
+        <div class="form-group">
+          <label for="regNumberInput">Registration Number</label>
+          <input type="text" id="regNumberInput" name="regNumber" autocomplete="off" placeholder="e.g., CIS 23 1075" required />
         </div>
-      </div>
 
-      <button type="button" class="btn" onclick="submitRegister()">Create Account &amp; Continue</button>
+        <div class="form-group">
+          <label for="fullNameInput">Full Name</label>
+          <input type="text" id="fullNameInput" name="name" autocomplete="name" placeholder="Enter your full name" required />
+        </div>
+
+        <div class="form-group">
+          <label for="regEmailInput">Email Address</label>
+          <input type="email" id="regEmailInput" name="email" autocomplete="email" placeholder="you@example.com" required />
+        </div>
+
+        <div class="form-group">
+          <label for="regDeptSelect">Department</label>
+          <select id="regDeptSelect" name="department" required></select>
+        </div>
+
+        <div class="form-group">
+          <label for="regPasswordInput">Password</label>
+          <div class="password-field">
+            <input type="password" id="regPasswordInput" name="new-password" autocomplete="new-password" placeholder="Create a password" required />
+            <button type="button" class="password-toggle" aria-label="Show password" title="Show password" onclick="togglePasswordVisibility('regPasswordInput', this)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn">Create Account &amp; Continue</button>
+      </form>
       <p class="auth-switch">Already registered? <button type="button" onclick="showCard('loginCard')">Continue with email</button></p>
       <p class="auth-switch"><button type="button" onclick="showCard('entryCard')">Back to sign-in options</button></p>
-      <div id="registerStatus" class="status-msg"></div>
+      <div id="registerStatus" class="status-msg" role="status" aria-live="polite"></div>
     </div>
 
     <!-- 3. EMAIL LOGIN -->
@@ -372,31 +441,33 @@
       <h2 class="card-title">Continue with email</h2>
       <p class="card-subtitle">Enter the email and password for your student account.</p>
 
-      <div id="rememberedEmailSuggestions" class="remembered-emails hidden">
-        <div class="remembered-email-heading">
-          <span>Recently used emails</span>
-          <button type="button" onclick="clearRememberedStudentEmails()">Forget all</button>
+      <form id="studentLoginForm" action="/api/auth/login" method="post" autocomplete="on" onsubmit="loginWithEmailAndPassword(); return false;">
+        <div id="rememberedEmailSuggestions" class="remembered-emails hidden">
+          <div class="remembered-email-heading">
+            <span>Saved email suggestions are stored on this device.</span>
+            <button type="button" onclick="clearRememberedStudentEmails()">Forget all</button>
+          </div>
         </div>
-        <div id="rememberedEmailList" class="remembered-email-list"></div>
-      </div>
 
-      <div class="form-group">
-        <label for="loginEmailInput">Email Address</label>
-        <input type="email" id="loginEmailInput" autocomplete="email" placeholder="you@example.com" />
-      </div>
-
-      <div class="form-group">
-        <label for="loginPasswordInput">Password</label>
-        <div class="password-field">
-          <input type="password" id="loginPasswordInput" autocomplete="current-password" placeholder="Enter your password" />
-          <button type="button" class="password-toggle" aria-label="Show password" title="Show password" onclick="togglePasswordVisibility('loginPasswordInput', this)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-          </button>
+        <div class="form-group">
+          <label for="loginEmailInput">Email Address</label>
+          <input type="email" id="loginEmailInput" name="username" autocomplete="username" list="rememberedStudentEmailOptions" placeholder="you@example.com" required />
+          <datalist id="rememberedStudentEmailOptions"></datalist>
         </div>
-      </div>
 
-      <p class="session-note">You’ll stay signed in on this device for 30 days.</p>
-      <button type="button" class="btn" onclick="loginWithEmailAndPassword()">Sign in</button>
+        <div class="form-group">
+          <label for="loginPasswordInput">Password</label>
+          <div class="password-field">
+            <input type="password" id="loginPasswordInput" name="password" autocomplete="current-password" placeholder="Enter your password" required />
+            <button type="button" class="password-toggle" aria-label="Show password" title="Show password" onclick="togglePasswordVisibility('loginPasswordInput', this)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+          </div>
+        </div>
+
+        <p class="session-note">You’ll stay signed in on this device for 30 days.</p>
+        <button type="submit" class="btn">Sign in</button>
+      </form>
       <p class="auth-switch">New student? <button type="button" onclick="showCard('registerCard')">Create an account</button></p>
       <p class="auth-switch">Have an older account? <button type="button" onclick="showCard('legacyLoginCard')">Use registration number</button></p>
       <p class="auth-switch"><button type="button" onclick="showCard('entryCard')">Back to sign-in options</button></p>
@@ -408,22 +479,24 @@
       <h2 class="card-title">Existing Student Login</h2>
       <p class="card-subtitle">Sign in with the registration number and password on your existing account.</p>
 
-      <div class="form-group">
-        <label for="loginRegInput">Registration Number</label>
-        <input type="text" id="loginRegInput" autocomplete="username" placeholder="e.g., CIS 23 1075" />
-      </div>
-
-      <div class="form-group">
-        <label for="legacyPasswordInput">Password</label>
-        <div class="password-field">
-          <input type="password" id="legacyPasswordInput" autocomplete="current-password" placeholder="Enter your password" />
-          <button type="button" class="password-toggle" aria-label="Show password" title="Show password" onclick="togglePasswordVisibility('legacyPasswordInput', this)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-          </button>
+      <form id="legacyStudentLoginForm" action="/api/auth/login" method="post" autocomplete="on" onsubmit="submitLegacyLogin(); return false;">
+        <div class="form-group">
+          <label for="loginRegInput">Registration Number</label>
+          <input type="text" id="loginRegInput" name="username" autocomplete="username" placeholder="e.g., CIS 23 1075" required />
         </div>
-      </div>
 
-      <button type="button" class="btn" onclick="submitLegacyLogin()">Sign in</button>
+        <div class="form-group">
+          <label for="legacyPasswordInput">Password</label>
+          <div class="password-field">
+            <input type="password" id="legacyPasswordInput" name="password" autocomplete="current-password" placeholder="Enter your password" required />
+            <button type="button" class="password-toggle" aria-label="Show password" title="Show password" onclick="togglePasswordVisibility('legacyPasswordInput', this)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn">Sign in</button>
+      </form>
       <p class="auth-switch"><button type="button" onclick="showCard('loginCard')">Use email instead</button></p>
       <p class="auth-switch"><button type="button" onclick="showCard('entryCard')">Back to sign-in options</button></p>
       <div id="legacyLoginStatus" class="status-msg" role="status" aria-live="polite"></div>
@@ -484,18 +557,25 @@
       <div id="repLoginBox">
         <p class="card-subtitle">Use the email and password you set after accepting your class-rep invitation. Admin login details do not work here.</p>
 
-        <div class="form-group">
-          <label for="repEmailInput">Invited Email</label>
-          <input type="email" id="repEmailInput" autocomplete="username" placeholder="Email address from your invitation" />
-        </div>
+        <form id="repLoginForm" action="/api/rep/login" method="post" autocomplete="on" onsubmit="loginRep(); return false;">
+          <div class="form-group">
+            <label for="repEmailInput">Invited Email</label>
+            <input type="email" id="repEmailInput" name="username" autocomplete="username" placeholder="Email address from your invitation" required />
+          </div>
 
-        <div class="form-group">
-          <label for="repPasswordInput">Password</label>
-          <input type="password" id="repPasswordInput" autocomplete="current-password" placeholder="Password set from your invitation" />
-        </div>
+          <div class="form-group">
+            <label for="repPasswordInput">Password</label>
+            <div class="password-field">
+              <input type="password" id="repPasswordInput" name="password" autocomplete="current-password" placeholder="Password set from your invitation" required />
+              <button type="button" class="password-toggle" aria-label="Show password" title="Show password" onclick="togglePasswordVisibility('repPasswordInput', this)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              </button>
+            </div>
+          </div>
 
-        <button type="button" class="btn" onclick="loginRep()">Log In</button>
-        <div id="repLoginStatus" class="status-msg"></div>
+          <button type="submit" class="btn">Log In</button>
+          <div id="repLoginStatus" class="status-msg" role="status" aria-live="polite"></div>
+        </form>
       </div>
 
       <!-- Shown only after the backend confirms the rep session -->

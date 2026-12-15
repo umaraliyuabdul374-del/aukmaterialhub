@@ -2,6 +2,16 @@ const acceptForm = document.getElementById('acceptForm');
 const acceptStatus = document.getElementById('status');
 const inviteToken = new URLSearchParams(location.hash.slice(1)).get('token');
 
+document.querySelectorAll('[data-toggle-password]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const input = document.getElementById(button.dataset.togglePassword);
+    const shouldShow = input.type === 'password';
+    input.type = shouldShow ? 'text' : 'password';
+    button.setAttribute('aria-label', shouldShow ? 'Hide password' : 'Show password');
+    button.title = shouldShow ? 'Hide password' : 'Show password';
+  });
+});
+
 if (inviteToken) {
   history.replaceState(null, '', `${location.pathname}${location.search}`);
 } else {
