@@ -45,6 +45,9 @@
       box-shadow: 0 5px 18px rgba(18, 60, 42, .12);
     }
 
+    .top-bar-brand { display: inline-flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+    .graduation-cap-icon { width: 23px; height: 23px; flex: 0 0 23px; color: var(--accent-gold); }
+
     .rep-link-btn {
       display: inline-block;
       background: rgba(255, 255, 255, 0.15);
@@ -337,7 +340,14 @@
 </head>
 <body>
   <div class="top-bar">
-    <span>Al-Qalam PDF &amp; Materials Hub</span>
+    <span class="top-bar-brand">
+      <svg class="graduation-cap-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m2 9 10-5 10 5-10 5L2 9Z"></path>
+        <path d="M6 11v5c3.5 2.5 8.5 2.5 12 0v-5"></path>
+        <path d="M22 9v6"></path>
+      </svg>
+      <span>Al-Qalam PDF &amp; Materials Hub</span>
+    </span>
     <div class="top-bar-actions">
       <button type="button" class="rep-link-btn" onclick="showCard('repUploadCard')">Class Rep PDF Upload</button>
       <a class="rep-link-btn" href="/admin.html">Admin Console</a>
