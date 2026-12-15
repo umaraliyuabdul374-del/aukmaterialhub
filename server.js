@@ -21,9 +21,11 @@ const materialsFile = path.join(dataDir, 'materials.json');
 const repsFile = path.join(dataDir, 'reps.json');
 const repInvitesFile = path.join(dataDir, 'rep-invites.json');
 const repSessionsFile = path.join(dataDir, 'rep-sessions.json');
+const studentSessionsFile = path.join(dataDir, 'student-sessions.json');
 const adminSessionsFile = path.join(dataDir, 'admin-sessions.json');
 const REP_INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 const REP_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const STUDENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const r2Settings = {
   endpoint: process.env.AWS_ENDPOINT_URL,
@@ -77,8 +79,32 @@ function getR2BucketName() {
   return app.locals.r2BucketName || r2Settings.bucket;
 }
 
-function hashPassword(password) {
-  return crypto.createHash('sha256').update(String(password)).digest('hex');
+async function hashStudentPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derivedKey = await scrypt(String(password), salt, 64);
+  return `scrypt:${salt}:${derivedKey.toString('hex')}`;
+}
+
+async function verifyStudentPassword(password, storedHash) {
+  const value = String(storedHash || '');
+  if (/^[a-f0-9]{64}$/.test(value)) {
+    const expected = Buffer.from(value, 'hex');
+    const actual = crypto.createHash('sha256').update(String(password)).digest();
+    return { valid: crypto.timingSafeEqual(actual, expected), needsUpgrade: true };
+  }
+
+  const [scheme, salt, storedKey] = value.split(':');
+  if (
+    scheme !== 'scrypt' ||
+    !/^[a-f0-9]{32}$/.test(salt || '') ||
+    !/^[a-f0-9]{128}$/.test(storedKey || '')
+  ) {
+    return { valid: false, needsUpgrade: false };
+  }
+
+  const expected = Buffer.from(storedKey, 'hex');
+  const actual = await scrypt(String(password), salt, expected.length);
+  return { valid: crypto.timingSafeEqual(actual, expected), needsUpgrade: false };
 }
 
 function hashInviteToken(token) {
@@ -134,12 +160,42 @@ function clearRepSessionCookie(res) {
   res.setHeader('Set-Cookie', attributes.join('; '));
 }
 
+function sendStudentSessionCookie(res, token) {
+  const attributes = [
+    `student_session=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${Math.floor(STUDENT_SESSION_TTL_MS / 1000)}`
+  ];
+  if (process.env.NODE_ENV === 'production' || process.env.APP_BASE_URL?.startsWith('https://')) {
+    attributes.push('Secure');
+  }
+  res.setHeader('Set-Cookie', attributes.join('; '));
+}
+
+function clearStudentSessionCookie(res) {
+  const attributes = ['student_session=', 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  if (process.env.NODE_ENV === 'production' || process.env.APP_BASE_URL?.startsWith('https://')) {
+    attributes.push('Secure');
+  }
+  res.setHeader('Set-Cookie', attributes.join('; '));
+}
+
 function getRepSessionToken(req) {
   const cookie = (req.headers.cookie || '').split(';')
     .map((part) => part.trim())
     .find((part) => part.startsWith('rep_session='));
   if (!cookie) return '';
   return cookie.slice('rep_session='.length);
+}
+
+function getStudentSessionToken(req) {
+  const cookie = (req.headers.cookie || '').split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('student_session='));
+  if (!cookie) return '';
+  return cookie.slice('student_session='.length);
 }
 
 function sendAdminSessionCookie(res, token) {
@@ -192,6 +248,25 @@ function requireRepSession(req, res, next) {
 
   req.rep = rep;
   req.repSessionHash = tokenHash;
+  next();
+}
+
+function requireStudentSession(req, res, next) {
+  const token = getStudentSessionToken(req);
+  const tokenHash = token ? hashInviteToken(token) : '';
+  const sessions = readJson(studentSessionsFile, []);
+  const session = sessions.find(
+    (item) => item.tokenHash === tokenHash && Date.parse(item.expiresAt) > Date.now()
+  );
+  const users = readJson(usersFile, []);
+  const user = session && users.find((item) => item.id === session.userId);
+
+  if (!user) {
+    return res.status(401).json({ error: 'Please sign in to continue.' });
+  }
+
+  req.student = user;
+  req.studentSessionHash = tokenHash;
   next();
 }
 
@@ -403,6 +478,17 @@ function createRepSession(repId, res) {
   sessions.push({ tokenHash: hashInviteToken(token), repId, expiresAt });
   writeJson(repSessionsFile, sessions);
   sendRepSessionCookie(res, token);
+}
+
+function createStudentSession(userId, res) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + STUDENT_SESSION_TTL_MS).toISOString();
+  const sessions = readJson(studentSessionsFile, []).filter(
+    (session) => Date.parse(session.expiresAt) > Date.now()
+  );
+  sessions.push({ tokenHash: hashInviteToken(token), userId, expiresAt });
+  writeJson(studentSessionsFile, sessions);
+  sendStudentSessionCookie(res, token);
 }
 
 app.post('/api/admin/rep-invites', requireAdminSession, asyncRoute(async (req, res) => {
@@ -624,74 +710,105 @@ app.post('/api/rep/logout', requireRepSession, (req, res) => {
 });
 
 // ---------- Student Auth Routes ----------
-app.post('/api/auth/register', (req, res) => {
-  const { regNumber, fullName, department, password } = req.body || {};
+function publicStudent(user) {
+  return {
+    regNumber: user.regNumber,
+    fullName: user.fullName,
+    email: user.email || '',
+    department: user.department
+  };
+}
+
+app.post('/api/auth/register', asyncRoute(async (req, res) => {
+  const { regNumber, fullName, email, department, password } = req.body || {};
   if (!regNumber || !fullName || !department || !password) {
     return res.status(400).json({ error: 'Registration number, full name, department, and password are required.' });
   }
 
   const users = readJson(usersFile, []);
   const cleanReg = String(regNumber).trim().toUpperCase();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
 
   if (users.some((u) => u.regNumber === cleanReg)) {
     return res.status(409).json({ error: 'An account with this registration number already exists.' });
+  }
+  if (cleanEmail && users.some((u) => String(u.email || '').toLowerCase() === cleanEmail)) {
+    return res.status(409).json({ error: 'An account with this email address already exists.' });
   }
 
   const newUser = {
     id: crypto.randomUUID(),
     regNumber: cleanReg,
     fullName: String(fullName).trim(),
+    ...(cleanEmail ? { email: cleanEmail } : {}),
     department: String(department).trim(),
-    passwordHash: hashPassword(password),
+    passwordHash: await hashStudentPassword(password),
     createdAt: new Date().toISOString()
   };
 
   users.push(newUser);
   writeJson(usersFile, users);
+  createStudentSession(newUser.id, res);
 
   res.status(201).json({
-    user: {
-      regNumber: newUser.regNumber,
-      fullName: newUser.fullName,
-      department: newUser.department
-    }
+    user: publicStudent(newUser)
   });
-});
+}));
 
-app.post('/api/auth/login', (req, res) => {
-  const { regNumber, password } = req.body || {};
+app.post('/api/auth/login', asyncRoute(async (req, res) => {
+  const { regNumber, email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
   const users = readJson(usersFile, []);
   const cleanReg = String(regNumber || '').trim().toUpperCase();
-  const user = users.find((u) => u.regNumber === cleanReg && u.passwordHash === hashPassword(password));
+  if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (!password || (!cleanEmail && !cleanReg)) {
+    return res.status(400).json({ error: 'Enter your email or registration number and password.' });
+  }
+  const user = users.find((item) =>
+    cleanEmail
+      ? String(item.email || '').toLowerCase() === cleanEmail
+      : item.regNumber === cleanReg
+  );
 
-  if (!user) {
-    return res.status(401).json({ error: 'Invalid registration number or password.' });
+  const passwordCheck = user
+    ? await verifyStudentPassword(password, user.passwordHash)
+    : { valid: false, needsUpgrade: false };
+  if (!user || !passwordCheck.valid) {
+    return res.status(401).json({
+      error: cleanEmail ? 'Invalid email or password.' : 'Invalid registration number or password.'
+    });
   }
 
-  res.json({
-    user: {
-      regNumber: user.regNumber,
-      fullName: user.fullName,
-      department: user.department
-    }
-  });
+  if (passwordCheck.needsUpgrade) {
+    user.passwordHash = await hashStudentPassword(password);
+    writeJson(usersFile, users);
+  }
+
+  createStudentSession(user.id, res);
+  res.json({ user: publicStudent(user) });
+}));
+
+app.get('/api/auth/session', requireStudentSession, (req, res) => {
+  res.json({ user: publicStudent(req.student) });
 });
 
-app.post('/api/auth/email-login', (req, res) => {
-  const { email, provider } = req.body || {};
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return res.status(400).json({ error: 'Please enter a valid email or Gmail address.' });
+app.post('/api/auth/logout', (req, res) => {
+  const token = getStudentSessionToken(req);
+  if (token) {
+    const tokenHash = hashInviteToken(token);
+    const sessions = readJson(studentSessionsFile, []);
+    writeJson(
+      studentSessionsFile,
+      sessions.filter((session) => session.tokenHash !== tokenHash)
+    );
   }
-
-  res.json({
-    user: {
-      regNumber: cleanEmail,
-      fullName: cleanEmail.split('@')[0],
-      department: '',
-      authMethod: provider || 'email'
-    }
-  });
+  clearStudentSessionCookie(res);
+  res.status(204).end();
 });
 
 // ---------- Class Rep PDF Upload ----------

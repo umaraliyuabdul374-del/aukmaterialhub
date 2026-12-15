@@ -1179,9 +1179,10 @@ const allCards = [
   'entryCard',
   'registerCard',
   'loginCard',
+  'legacyLoginCard',
   'levelDeptCard',
   'courseCard',
-  'courseEmailCard',
+  'materialsCard',
   'repUploadCard'
 ];
 
@@ -1192,6 +1193,17 @@ function showCard(cardId) {
   if (cardId === 'repUploadCard') {
     void renderRepState();
   }
+}
+
+function togglePasswordVisibility(inputId, button) {
+  const input = document.getElementById(inputId);
+  const shouldShow = input.type === 'password';
+  input.type = shouldShow ? 'text' : 'password';
+  button.setAttribute('aria-label', shouldShow ? 'Hide password' : 'Show password');
+  button.title = shouldShow ? 'Hide password' : 'Show password';
+  button.innerHTML = shouldShow
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l18 18"></path><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.7 15.7 0 0 1-3.1 3.8"></path><path d="M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10.5 10.5 0 0 0 4-.8"></path></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
 }
 
 function getAllDepartments() {
@@ -1346,6 +1358,7 @@ function syncRepCourses(forcedDept, forcedLevel) {
 // ---------- Student Portal ----------
 function enterPortalAs(user) {
   currentUser = user;
+  document.getElementById('studentSessionStatus').textContent = '';
   document.getElementById('activeStudentLabel').textContent =
     `${user.fullName} (${user.regNumber})`;
   if (user.department) {
@@ -1365,9 +1378,15 @@ async function submitRegister() {
   const payload = {
     regNumber: document.getElementById('regNumberInput').value,
     fullName: document.getElementById('fullNameInput').value,
+    email: document.getElementById('regEmailInput').value.trim(),
     department: document.getElementById('regDeptSelect').value,
     password: document.getElementById('regPasswordInput').value
   };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = 'Enter a valid email address.';
+    return;
+  }
 
   try {
     const res = await fetch('/api/auth/register', {
@@ -1383,19 +1402,19 @@ async function submitRegister() {
     }
     statusEl.textContent = '';
     enterPortalAs(data.user);
-  } catch {
+  } catch (error) {
     statusEl.className = 'status-msg error';
-    statusEl.textContent = 'Network error while creating account.';
+    statusEl.textContent = error.message || 'Network error while creating account.';
   }
 }
 
-async function submitLogin() {
+async function loginWithEmailAndPassword() {
   const statusEl = document.getElementById('loginStatus');
   statusEl.className = 'status-msg';
   statusEl.textContent = 'Logging in...';
 
   const payload = {
-    regNumber: document.getElementById('loginRegInput').value,
+    email: document.getElementById('loginEmailInput').value,
     password: document.getElementById('loginPasswordInput').value
   };
 
@@ -1405,7 +1424,7 @@ async function submitLogin() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
-    const data = await res.json();
+    const data = await readApiResponse(res);
     if (!res.ok) {
       statusEl.className = 'status-msg error';
       statusEl.textContent = data.error || 'Login failed.';
@@ -1413,37 +1432,70 @@ async function submitLogin() {
     }
     statusEl.textContent = '';
     enterPortalAs(data.user);
-  } catch {
+  } catch (error) {
     statusEl.className = 'status-msg error';
-    statusEl.textContent = 'Network error while logging in.';
+    statusEl.textContent = error.message || 'Network error while logging in.';
   }
 }
 
-async function loginWithEmail() {
-  const statusEl = document.getElementById('entryStatus');
-  const email = document.getElementById('quickEmailInput').value;
+async function submitLegacyLogin() {
+  const statusEl = document.getElementById('legacyLoginStatus');
   statusEl.className = 'status-msg';
-  statusEl.textContent = 'Signing in with email...';
+  statusEl.textContent = 'Logging in...';
 
   try {
-    const res = await fetch('/api/auth/email-login', {
+    const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, provider: 'email_or_gmail' })
+      body: JSON.stringify({
+        regNumber: document.getElementById('loginRegInput').value,
+        password: document.getElementById('legacyPasswordInput').value
+      })
     });
     const data = await readApiResponse(res);
     if (!res.ok) {
       statusEl.className = 'status-msg error';
-      statusEl.textContent = data.error || 'Invalid email.';
+      statusEl.textContent = data.error || 'Login failed.';
       return;
     }
     statusEl.textContent = '';
     enterPortalAs(data.user);
   } catch (error) {
     statusEl.className = 'status-msg error';
-    statusEl.textContent = error.message === 'Failed to fetch'
-      ? 'Cannot reach the backend. Start it with start.bat and open http://localhost:3000 (not Live Server or a file:// page).'
-      : error.message || 'Could not sign in. Please try again.';
+    statusEl.textContent = error.message || 'Network error while logging in.';
+  }
+}
+
+async function restoreStudentSession() {
+  try {
+    const res = await fetch('/api/auth/session');
+    if (res.status === 401) return;
+    const data = await readApiResponse(res);
+    if (!res.ok) throw new Error(data.error || 'Could not restore the saved sign-in.');
+    enterPortalAs(data.user);
+  } catch (error) {
+    const statusEl = document.getElementById('entryStatus');
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = error.message || 'Could not restore the saved sign-in.';
+  }
+}
+
+async function signOutStudent() {
+  const statusEl = document.getElementById('studentSessionStatus');
+  statusEl.textContent = '';
+  try {
+    const res = await fetch('/api/auth/logout', { method: 'POST' });
+    if (!res.ok && res.status !== 401) {
+      const data = await readApiResponse(res);
+      throw new Error(data.error || 'Could not sign out.');
+    }
+    currentUser = null;
+    document.getElementById('loginPasswordInput').value = '';
+    document.getElementById('legacyPasswordInput').value = '';
+    document.getElementById('regPasswordInput').value = '';
+    showCard('entryCard');
+  } catch (error) {
+    statusEl.textContent = error.message || 'Could not sign out. Please try again.';
   }
 }
 
@@ -1477,23 +1529,16 @@ function selectCourse(courseCode) {
   chosenCourse = courseCode;
   document.getElementById('chosenCourseText').textContent = courseCode;
   document.getElementById('availablePdfsBox').innerHTML = '';
-  document.getElementById('emailStepStatus').textContent = '';
-  showCard('courseEmailCard');
+  document.getElementById('materialsStatus').textContent = '';
+  showCard('materialsCard');
+  void loadCourseMaterials();
 }
 
-async function confirmCourseEmail() {
-  const email = document.getElementById('courseDeliveryEmail').value.trim();
-  const statusEl = document.getElementById('emailStepStatus');
+async function loadCourseMaterials() {
+  const statusEl = document.getElementById('materialsStatus');
   const pdfsBox = document.getElementById('availablePdfsBox');
-
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    statusEl.className = 'status-msg error';
-    statusEl.textContent = 'Please enter a valid email address.';
-    return;
-  }
-
-  statusEl.className = 'status-msg success';
-  statusEl.textContent = `Email recorded (${email}). Loading materials for ${chosenCourse}...`;
+  statusEl.className = 'status-msg';
+  statusEl.textContent = `Loading materials for ${chosenCourse}...`;
 
   try {
     const query = new URLSearchParams({
@@ -1503,10 +1548,14 @@ async function confirmCourseEmail() {
     });
     const res = await fetch(`/api/materials?${query.toString()}`);
     const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Could not load course materials.');
+    }
     const list = data.materials || [];
 
     if (!list.length) {
       pdfsBox.innerHTML = '<p class="card-subtitle">No PDF uploaded yet for this course by a class rep.</p>';
+      statusEl.textContent = '';
       return;
     }
 
@@ -1522,9 +1571,11 @@ async function confirmCourseEmail() {
         </div>`
       )
       .join('');
-  } catch {
+    statusEl.className = 'status-msg success';
+    statusEl.textContent = `Loaded ${list.length} material${list.length === 1 ? '' : 's'}.`;
+  } catch (error) {
     statusEl.className = 'status-msg error';
-    statusEl.textContent = 'Could not load course materials.';
+    statusEl.textContent = error.message || 'Could not load course materials.';
   }
 }
 
@@ -1574,4 +1625,5 @@ async function uploadRepPdf() {
 
 document.addEventListener('DOMContentLoaded', () => {
   populateDropdowns();
+  void restoreStudentSession();
 });
