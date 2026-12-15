@@ -1,6 +1,6 @@
 # Class Rep Invitations
 
-The class-rep area is invite-only. Admins can send, review, resend, and cancel pending email invitations from `/admin.html`. Resending creates a fresh one-use link and invalidates the previous link. Reps use the invitation link to set a password, then sign in from the Class Rep PDF Upload screen. Invitation links expire after 24 hours, and rep sessions expire after 7 days.
+The class-rep area is invite-only. Admins can review hub activity and manage pending class-rep invitations from `/admin.html`. They can write a personal message, resend an invitation, or permanently revoke its activation link. The email includes the message and a one-use activation link. Resending creates a fresh link, preserves the message, and invalidates the previous link. Reps use the invitation link to set a password, then sign in from the Class Rep PDF Upload screen. Invitation links expire after 24 hours, and rep sessions expire after 7 days.
 
 ## Configure
 
@@ -13,3 +13,9 @@ The class-rep area is invite-only. Admins can send, review, resend, and cancel p
 Start the app with `npm start` or `start.bat`, then open `http://localhost:3000/admin.html` and sign in with the configured admin email and password. The password is stored as a salted scrypt hash in `.env`, not as plain text.
 
 Rep accounts are created only by redeeming a valid invitation. Passwords are stored as scrypt hashes, the raw invitation token is not stored, and the upload endpoint requires a server-verified rep session.
+
+## Production deployment
+
+The backend uses local JSON data files for accounts and invitations, and can store PDFs in the configured Cloudflare R2 bucket. The included `render.yaml` configures a Render web service and persistent disk for the JSON data; PDF uploads use R2 when all R2 settings are configured, or the disk-backed uploads directory otherwise. The Starter web service and disk may incur a monthly charge.
+
+Create the service from the repository using Render's Blueprint flow. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `APP_BASE_URL`, `GMAIL_USER`, and `GMAIL_APP_PASSWORD` as service environment variables. To enable R2, also set `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY`; `AWS_BUCKET_NAME` is configured as `aukmaterialhub`. Never commit `.env` or paste credentials into source files. Set `APP_BASE_URL` to the HTTPS URL Render assigns to the service. Until you own a domain, use that service URL for the site and invitation links. Once you have a full domain, add it as a custom domain in Render, then configure the DNS records Render provides in Cloudflare.

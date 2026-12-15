@@ -3,270 +3,614 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Class Rep Invitations | Al-Qalam</title>
+  <meta name="theme-color" content="#123c2a" />
+  <title>Admin Console | Al-Qalam Material Hub</title>
   <style>
     :root {
       color-scheme: light;
       font-family: "Segoe UI", Arial, sans-serif;
-      color: #1d3127;
+      color: #17251d;
       background: #f5f7f5;
       font-synthesis: none;
+      --green-950: #123c2a;
+      --green-900: #174b33;
+      --green-700: #167347;
+      --green-100: #e9f4ed;
+      --gold-500: #c5a059;
+      --text-muted: #68776e;
+      --border: #e1e8e3;
+      --white: #fff;
+      --shadow: 0 12px 32px rgba(27, 55, 37, .07);
     }
 
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; }
-    header {
-      color: #fff;
-      background: #075b35;
-      border-bottom: 4px solid #c5a059;
-      padding: 22px max(20px, calc((100% - 1180px) / 2));
+    body { min-width: 320px; min-height: 100vh; margin: 0; }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .65; }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 3px solid #b9ddc6;
+      outline-offset: 2px;
     }
-    .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-    .brand { display: flex; align-items: center; gap: 13px; }
-    .brand-mark {
+    .hidden { display: none !important; }
+
+    .auth-shell {
+      min-height: 100vh;
       display: grid;
-      width: 42px;
-      height: 42px;
+      grid-template-columns: minmax(0, 1fr) minmax(360px, 480px) minmax(0, 1fr);
+      align-items: center;
+      padding: 32px 20px;
+      background:
+        radial-gradient(ellipse at 18% 18%, rgba(197, 160, 89, .13), transparent 34%),
+        radial-gradient(ellipse at 88% 82%, rgba(22, 115, 71, .10), transparent 35%),
+        #f5f7f5;
+    }
+    .auth-brand {
+      grid-column: 2;
+      align-self: end;
+      margin: 0 0 18px;
+      text-align: center;
+    }
+    .brand-mark {
+      display: inline-grid;
+      width: 48px;
+      height: 48px;
       place-items: center;
-      border: 1px solid #d9c18d;
-      border-radius: 12px;
-      color: #f1d99f;
+      border: 1px solid #d5bd85;
+      border-radius: 15px;
+      background: var(--green-950);
+      color: #f3dfa9;
       font-size: 15px;
       font-weight: 800;
-      letter-spacing: .04em;
+      letter-spacing: .06em;
     }
-    .brand-copy { display: grid; gap: 3px; }
-    .brand-copy strong { font-size: 16px; letter-spacing: .01em; }
-    .brand-copy span { color: #d9e8df; font-size: 12px; }
-    header a {
-      color: #fff;
-      padding: 9px 13px;
-      border: 1px solid #ffffff55;
-      border-radius: 7px;
-      font-size: 13px;
-      font-weight: 600;
-      text-decoration: none;
+    .auth-brand h1 { margin: 12px 0 4px; color: var(--green-950); font-size: 21px; }
+    .auth-brand p { margin: 0; color: var(--text-muted); font-size: 13px; }
+    .login-panel {
+      grid-column: 2;
+      width: 100%;
+      padding: 30px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--white);
+      box-shadow: var(--shadow);
     }
-    header a:hover { background: #ffffff16; }
-    main { max-width: 1180px; margin: 0 auto; padding: 38px 20px 56px; }
-    .panel {
-      background: #fff;
-      border: 1px solid #dce5df;
-      border-radius: 12px;
-      padding: 24px;
-      box-shadow: 0 8px 26px #183a2610;
-    }
-    .panel h2 { margin: 0 0 8px; color: #075b35; font-size: 19px; }
-    .hint { margin: 0 0 20px; color: #64736a; font-size: 14px; line-height: 1.55; }
-    .login-panel { max-width: 450px; margin: 34px auto; padding: 30px; }
     .eyebrow {
       margin: 0 0 8px;
       color: #8a6c2d;
       font-size: 11px;
       font-weight: 750;
-      letter-spacing: .12em;
+      letter-spacing: .13em;
       text-transform: uppercase;
     }
-    .login-panel h2 { font-size: 23px; }
-    .admin-panel.hidden, .login-panel.hidden { display: none; }
-    .admin-toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-      margin-bottom: 24px;
-    }
-    .admin-toolbar h2 { margin: 0 0 5px; font-size: 25px; letter-spacing: -.025em; }
-    .admin-toolbar .hint { margin: 0; }
-    .admin-account { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
-    .admin-account p {
-      margin: 0;
-      max-width: 260px;
-      color: #52635a;
-      font-size: 13px;
-      overflow-wrap: anywhere;
-      text-align: right;
-    }
-    .dashboard { display: grid; grid-template-columns: minmax(290px, 350px) minmax(0, 1fr); gap: 20px; align-items: start; }
-    .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .login-panel h2 { margin: 0 0 8px; color: var(--green-950); font-size: 24px; }
+    .login-panel .hint { margin: 0 0 22px; color: var(--text-muted); font-size: 14px; line-height: 1.6; }
     label { display: block; margin: 15px 0 7px; color: #34483c; font-size: 13px; font-weight: 650; }
-    input, select {
+    input, select, textarea {
       width: 100%;
       min-height: 44px;
-      border: 1px solid #cbd7cf;
-      border-radius: 7px;
       padding: 10px 12px;
-      background: #fff;
+      border: 1px solid #cbd7cf;
+      border-radius: 8px;
+      background: var(--white);
       color: #1d3127;
-      font: inherit;
       font-size: 14px;
     }
-    input::placeholder { color: #98a49c; }
-    input:focus, select:focus { outline: 3px solid #d8eee0; border-color: #08733f; }
-    button {
+    input::placeholder, textarea::placeholder { color: #98a49c; }
+    textarea { min-height: 125px; resize: vertical; line-height: 1.5; }
+    .primary-button, .secondary-button, .danger-button {
       min-height: 40px;
-      border: 0;
-      border-radius: 7px;
+      border: 1px solid transparent;
+      border-radius: 8px;
       padding: 9px 14px;
-      background: #08733f;
-      color: #fff;
-      font: inherit;
       font-size: 13px;
-      font-weight: 650;
-      cursor: pointer;
-      transition: background .15s ease, transform .15s ease;
+      font-weight: 700;
+      transition: background .15s ease, border-color .15s ease, transform .15s ease;
     }
-    button:hover { background: #065b32; }
-    button:active { transform: translateY(1px); }
-    button:focus-visible, a:focus-visible { outline: 3px solid #e5c777; outline-offset: 2px; }
-    button:disabled { opacity: .6; cursor: wait; }
-    button.secondary { background: #edf3ef; color: #174e32; border: 1px solid #c9d8ce; }
-    button.secondary:hover { background: #e0ece4; }
-    button.danger { background: #fff1ef; border: 1px solid #e8c1bc; color: #9c2f25; }
-    button.danger:hover { background: #ffe4e0; }
-    .form-actions { display: grid; gap: 10px; margin-top: 20px; }
-    .form-actions button { width: 100%; }
-    .status { min-height: 20px; margin: 12px 0 0; color: #64736a; font-size: 13px; line-height: 1.45; }
+    .primary-button { background: var(--green-700); color: #fff; }
+    .primary-button:hover { background: #105e39; }
+    .secondary-button { border-color: #d7e2da; background: #f5f8f6; color: #234a33; }
+    .secondary-button:hover { border-color: #bfd2c4; background: var(--green-100); }
+    .danger-button { border-color: #f0d2cf; background: #fff6f5; color: #9c3028; }
+    .danger-button:hover { background: #ffebe8; }
+    .wide { width: 100%; margin-top: 20px; }
+    .status { min-height: 19px; margin: 12px 0 0; color: var(--text-muted); font-size: 13px; line-height: 1.45; }
     .status.error { color: #a3261d; }
-    .status.success { color: #08733f; }
-    .table-wrap { margin-top: 14px; overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
-    th, td { padding: 14px 11px; border-bottom: 1px solid #e8ede9; vertical-align: top; }
-    th { color: #748078; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
-    tbody tr:hover { background: #fbfcfb; }
-    td strong { display: block; margin-bottom: 4px; color: #263b2f; font-size: 13px; }
-    td span { color: #748078; line-height: 1.5; }
-    .actions { display: flex; gap: 7px; white-space: nowrap; }
-    .actions button { min-height: 34px; padding: 6px 10px; font-size: 12px; }
-    .empty { color: #748078; text-align: center; padding: 28px 12px; }
-    @media (max-width: 760px) {
-      .dashboard { grid-template-columns: 1fr; }
-      .admin-toolbar { align-items: flex-start; }
+    .status.success { color: var(--green-700); }
+    .auth-back-link { display: inline-block; margin-top: 18px; color: var(--green-700); font-size: 13px; font-weight: 650; text-decoration: none; }
+    .auth-back-link:hover { text-decoration: underline; }
+
+    .admin-app { min-height: 100vh; }
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 3;
+      display: flex;
+      width: 252px;
+      flex-direction: column;
+      padding: 25px 17px 18px;
+      background: var(--green-950);
+      color: #fff;
     }
-    @media (max-width: 520px) {
-      header { padding-top: 16px; padding-bottom: 16px; }
-      .brand-mark { width: 38px; height: 38px; }
-      .brand-copy strong { font-size: 14px; }
-      .brand-copy span { font-size: 11px; }
-      header a { padding: 8px 9px; font-size: 12px; white-space: nowrap; }
-      main { padding: 24px 14px 36px; }
-      .panel { padding: 19px; }
-      .login-panel { margin: 16px auto; padding: 24px; }
-      .admin-toolbar { align-items: stretch; flex-direction: column; gap: 14px; }
-      .admin-account { justify-content: space-between; }
-      .admin-account p { text-align: left; }
-      .section-heading { align-items: flex-start; }
-      .section-heading button { padding: 8px 10px; }
-      th, td { padding: 12px 9px; }
+    .sidebar-brand { display: flex; align-items: center; gap: 12px; padding: 0 7px 30px; }
+    .sidebar-brand .brand-mark { flex: 0 0 43px; width: 43px; height: 43px; border-radius: 13px; }
+    .sidebar-brand-copy { display: grid; gap: 4px; }
+    .sidebar-brand-copy strong { font-size: 13px; letter-spacing: .08em; }
+    .sidebar-brand-copy span { color: #bad1c1; font-size: 10px; letter-spacing: .13em; }
+    .nav-label { padding: 0 10px 9px; color: #a8c2b1; font-size: 10px; font-weight: 750; letter-spacing: .13em; }
+    .sidebar-nav { display: grid; gap: 6px; }
+    .nav-link {
+      display: flex;
+      width: 100%;
+      align-items: center;
+      gap: 11px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      padding: 11px 10px;
+      background: transparent;
+      color: #d8e6dc;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+    }
+    .nav-link:hover { background: #ffffff0d; color: #fff; }
+    .nav-link.active { border-color: #ffffff14; background: #ffffff17; color: #fff; }
+    .nav-symbol {
+      display: grid;
+      width: 25px;
+      height: 25px;
+      flex: 0 0 25px;
+      place-items: center;
+      border-radius: 7px;
+      background: #ffffff12;
+      color: #d5c18f;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: .03em;
+    }
+    .nav-count {
+      min-width: 22px;
+      margin-left: auto;
+      border-radius: 10px;
+      padding: 3px 6px;
+      background: #ffffff18;
+      color: #e5eee8;
+      font-size: 10px;
+      text-align: center;
+    }
+    .sidebar-spacer { flex: 1; }
+    .sidebar-footer { border-top: 1px solid #ffffff20; padding-top: 15px; }
+    .admin-profile { display: flex; align-items: center; gap: 10px; margin: 0 4px 12px; }
+    .admin-avatar {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      flex: 0 0 34px;
+      place-items: center;
+      border: 1px solid #ffffff30;
+      border-radius: 50%;
+      background: #ffffff12;
+      color: #f0dfb1;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .admin-profile-copy { min-width: 0; display: grid; gap: 3px; }
+    .admin-profile-copy small { color: #a8c2b1; font-size: 10px; }
+    #adminIdentity { overflow: hidden; color: #fff; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+    .sidebar-footer .secondary-button { width: 100%; border-color: #ffffff2a; background: transparent; color: #e5eee8; }
+    .sidebar-footer .secondary-button:hover { background: #ffffff12; }
+
+    .admin-main { min-height: 100vh; margin-left: 252px; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      display: flex;
+      height: 62px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 36px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255,255,255,.94);
+      backdrop-filter: blur(12px);
+    }
+    .breadcrumb { color: #859189; font-size: 10px; font-weight: 750; letter-spacing: .11em; }
+    .breadcrumb span { color: #385b45; }
+    .secure-session {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: #61756a;
+      font-size: 11px;
+      font-weight: 650;
+    }
+    .secure-dot { width: 7px; height: 7px; border-radius: 50%; background: #37a36b; box-shadow: 0 0 0 3px #e4f4e9; }
+    .content { width: min(1440px, 100%); margin: 0 auto; padding: 34px 36px 52px; }
+    .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 22px; margin-bottom: 25px; }
+    .page-heading h1 { margin: 0 0 6px; color: var(--green-950); font-size: clamp(25px, 3vw, 32px); letter-spacing: -.035em; }
+    .page-heading p:last-child { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+    .page-heading .eyebrow { margin-bottom: 7px; }
+    .metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; margin-bottom: 18px; }
+    .metric-card {
+      min-height: 139px;
+      padding: 19px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--white);
+      box-shadow: 0 5px 16px rgba(27,55,37,.035);
+    }
+    .metric-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .metric-label { color: var(--text-muted); font-size: 12px; font-weight: 650; }
+    .metric-icon {
+      display: grid;
+      width: 32px;
+      height: 32px;
+      place-items: center;
+      border-radius: 9px;
+      background: var(--green-100);
+      color: var(--green-700);
+      font-size: 9px;
+      font-weight: 800;
+    }
+    .metric-value { display: block; margin-top: 13px; color: var(--green-950); font-size: 29px; font-weight: 750; letter-spacing: -.04em; }
+    .metric-note { margin: 3px 0 0; color: #8a978f; font-size: 11px; }
+    .overview-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(290px, .7fr); gap: 18px; align-items: start; }
+    .panel {
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--white);
+      box-shadow: 0 5px 16px rgba(27,55,37,.035);
+    }
+    .panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 19px 21px 14px; }
+    .panel-header h2 { margin: 0 0 4px; color: #23392b; font-size: 15px; }
+    .panel-header p { margin: 0; color: #829087; font-size: 11px; line-height: 1.5; }
+    .panel-body { padding: 0 21px 19px; }
+    .text-link { border: 0; padding: 4px 0; background: transparent; color: var(--green-700); font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .text-link:hover { text-decoration: underline; }
+    .activity-list, .preview-list { display: grid; margin: 0; padding: 0; list-style: none; }
+    .activity-item {
+      display: grid;
+      grid-template-columns: 30px minmax(0,1fr) auto;
+      align-items: start;
+      gap: 11px;
+      padding: 12px 0;
+      border-top: 1px solid #eef2ef;
+    }
+    .activity-icon {
+      display: grid;
+      width: 29px;
+      height: 29px;
+      place-items: center;
+      border-radius: 9px;
+      background: #f1f6f2;
+      color: #477456;
+      font-size: 9px;
+      font-weight: 800;
+    }
+    .activity-copy { min-width: 0; }
+    .activity-copy strong { display: block; overflow: hidden; color: #33473a; font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .activity-copy span { display: block; margin-top: 4px; overflow: hidden; color: #8b978f; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .activity-time { padding-top: 2px; color: #8b978f; font-size: 10px; white-space: nowrap; }
+    .preview-item { display: flex; justify-content: space-between; gap: 12px; padding: 13px 0; border-top: 1px solid #eef2ef; }
+    .preview-main { min-width: 0; }
+    .preview-main strong { display: block; overflow: hidden; color: #33473a; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+    .preview-main span { display: block; margin-top: 4px; overflow: hidden; color: #8b978f; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .expiry-tag { align-self: flex-start; border-radius: 20px; padding: 5px 8px; background: #fff7e6; color: #8a6c2d; font-size: 10px; font-weight: 650; white-space: nowrap; }
+    .empty-state { padding: 25px 8px; color: #8b978f; font-size: 12px; line-height: 1.6; text-align: center; }
+
+    .invitation-tools { display: flex; align-items: end; justify-content: space-between; gap: 14px; margin-bottom: 15px; }
+    .search-field { display: grid; width: min(390px, 100%); gap: 6px; }
+    .search-field label { margin: 0; color: #64736a; font-size: 11px; }
+    .search-field input { min-height: 40px; }
+    .tool-actions { display: flex; gap: 8px; }
+    .table-panel { overflow: hidden; }
+    .table-panel .panel-header { align-items: center; padding-bottom: 17px; }
+    .table-count { color: #75847a; font-size: 11px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+    th, td { padding: 13px 15px; border-top: 1px solid #edf1ee; vertical-align: middle; }
+    th { background: #fafcfb; color: #77857b; font-size: 9px; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; white-space: nowrap; }
+    tbody tr:hover { background: #fbfdfb; }
+    td strong { display: block; color: #2e4435; font-size: 12px; font-weight: 650; }
+    td span { display: block; margin-top: 4px; color: #859189; font-size: 10px; }
+    .status-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 20px; padding: 5px 8px; background: #fff6e2; color: #80621f; font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .status-pill::before { width: 5px; height: 5px; border-radius: 50%; background: #c79528; content: ""; }
+    .row-actions { display: flex; justify-content: flex-end; gap: 6px; }
+    .row-actions button { min-height: 31px; padding: 6px 9px; font-size: 10px; }
+    .table-empty { padding: 38px 15px; color: #829087; text-align: center; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: grid;
+      overflow-y: auto;
+      place-items: center;
+      padding: 22px;
+      background: rgba(15, 32, 22, .58);
+      backdrop-filter: blur(4px);
+    }
+    .invite-dialog {
+      width: min(640px, 100%);
+      max-height: calc(100vh - 44px);
+      overflow: auto;
+      border: 1px solid #e0e8e2;
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: 0 25px 70px rgba(0,0,0,.24);
+    }
+    .dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 24px 26px 16px; border-bottom: 1px solid #edf1ee; }
+    .dialog-header h2 { margin: 0 0 5px; color: var(--green-950); font-size: 21px; }
+    .dialog-header p:last-child { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+    .close-button { width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 9px; background: #fff; color: #64736a; font-size: 20px; line-height: 1; }
+    .dialog-body { padding: 4px 26px 24px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+    .form-field.full { grid-column: 1 / -1; }
+    .field-hint { margin: 7px 0 0; color: #87938b; font-size: 10px; line-height: 1.5; }
+    .dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; margin-top: 19px; }
+    .dialog-actions .status { flex: 1; margin: 0; }
+
+    @media (max-width: 1100px) {
+      .content { padding-right: 24px; padding-left: 24px; }
+      .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .overview-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 760px) {
+      .sidebar { position: static; width: auto; min-height: auto; padding: 13px 16px; }
+      .sidebar-brand { padding: 0 2px 12px; }
+      .sidebar-brand .brand-mark { width: 37px; height: 37px; flex-basis: 37px; }
+      .nav-label, .sidebar-spacer { display: none; }
+      .sidebar-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .nav-link { justify-content: center; padding: 9px; }
+      .nav-count { margin-left: 0; }
+      .sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; }
+      .admin-profile { min-width: 0; margin: 0; }
+      .sidebar-footer .secondary-button { width: auto; min-width: 85px; }
+      .admin-main { min-height: auto; margin-left: 0; }
+      .topbar { height: 50px; padding: 0 18px; }
+      .content { padding: 25px 18px 38px; }
+      .page-heading { align-items: flex-start; }
+      .page-heading > .primary-button { flex: 0 0 auto; }
+    }
+    @media (max-width: 540px) {
+      .auth-shell { display: flex; flex-direction: column; justify-content: center; padding: 20px 14px; }
+      .auth-brand { margin-bottom: 16px; }
+      .login-panel { padding: 23px; }
+      .content { padding: 22px 13px 32px; }
+      .page-heading { flex-direction: column; gap: 14px; }
+      .metrics-grid { gap: 10px; }
+      .metric-card { min-height: 126px; padding: 15px; }
+      .metric-value { font-size: 26px; }
+      .invitation-tools { align-items: stretch; flex-direction: column; }
+      .search-field { width: 100%; }
+      .tool-actions { justify-content: flex-end; }
+      .panel-header { padding-right: 15px; padding-left: 15px; }
+      .panel-body { padding-right: 15px; padding-left: 15px; }
+      .activity-item { grid-template-columns: 29px minmax(0,1fr); }
+      .activity-time { grid-column: 2; padding-top: 0; }
+      .form-grid { grid-template-columns: 1fr; }
+      .form-field.full { grid-column: auto; }
+      .dialog-header { padding: 20px 19px 14px; }
+      .dialog-body { padding: 4px 19px 20px; }
+      .dialog-actions { align-items: stretch; flex-direction: column-reverse; }
+      .dialog-actions .primary-button, .dialog-actions .secondary-button { width: 100%; }
     }
   </style>
 </head>
 <body>
-  <header>
-    <div class="header-inner">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">AQ</div>
-        <div class="brand-copy">
-          <strong>Al-Qalam Material Hub</strong>
-          <span>Class representative administration</span>
-        </div>
-      </div>
-      <a href="/">Return to the hub</a>
+  <section id="loginPanel" class="auth-shell" aria-labelledby="loginTitle">
+    <div class="auth-brand">
+      <div class="brand-mark" aria-hidden="true">AQ</div>
+      <h1>Al-Qalam Material Hub</h1>
+      <p>Secure administration workspace</p>
     </div>
-  </header>
-
-  <main>
-    <section id="loginPanel" class="panel login-panel" aria-labelledby="loginTitle">
+    <div class="login-panel">
       <p class="eyebrow">Administrator access</p>
-      <h2 id="loginTitle">Admin sign in</h2>
-      <p class="hint">Only the configured administrator can manage invitations. There is no public account registration.</p>
+      <h2 id="loginTitle">Sign in to your console</h2>
+      <p class="hint">Manage class-rep invitations and review hub activity.</p>
       <form id="loginForm">
         <label for="adminEmail">Admin email</label>
         <input id="adminEmail" type="email" autocomplete="username" placeholder="admin@example.com" required />
         <label for="adminPassword">Password</label>
         <input id="adminPassword" type="password" autocomplete="current-password" required />
-        <div class="form-actions">
-          <button id="loginButton" type="submit">Sign in</button>
-        </div>
+        <button id="loginButton" class="primary-button wide" type="submit">Sign in securely</button>
         <p id="loginStatus" class="status" role="status" aria-live="polite"></p>
       </form>
-    </section>
+      <a class="auth-back-link" href="/">Return to the material hub</a>
+    </div>
+  </section>
 
-    <div id="adminPanel" class="admin-panel hidden">
-      <div class="admin-toolbar">
-        <div>
-          <p class="eyebrow">Administration</p>
-          <h2>Class rep invitations</h2>
-          <p class="hint">Invite class representatives and manage access to the upload portal.</p>
-        </div>
-        <div class="admin-account">
-          <p id="adminIdentity"></p>
-          <button id="logoutButton" class="secondary" type="button">Sign out</button>
+  <div id="adminPanel" class="admin-app hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">AQ</div>
+        <div class="sidebar-brand-copy">
+          <strong>AL-QALAM</strong>
+          <span>ADMIN CONSOLE</span>
         </div>
       </div>
+      <p class="nav-label">WORKSPACE</p>
+      <nav class="sidebar-nav" aria-label="Admin sections">
+        <button class="nav-link active" type="button" data-view="overview">
+          <span class="nav-symbol" aria-hidden="true">OV</span>
+          <span>Overview</span>
+        </button>
+        <button class="nav-link" type="button" data-view="invitations">
+          <span class="nav-symbol" aria-hidden="true">IN</span>
+          <span>Invitations</span>
+          <span id="pendingNavCount" class="nav-count">0</span>
+        </button>
+      </nav>
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-footer">
+        <div class="admin-profile">
+          <span class="admin-avatar" aria-hidden="true">AD</span>
+          <div class="admin-profile-copy">
+            <small>Signed in as</small>
+            <span id="adminIdentity"></span>
+          </div>
+        </div>
+        <button id="logoutButton" class="secondary-button" type="button">Sign out</button>
+      </div>
+    </aside>
 
-      <div class="dashboard">
-        <section class="panel" aria-labelledby="sendTitle">
-          <p class="eyebrow">New access</p>
-          <h2 id="sendTitle">Send an invitation</h2>
-          <p class="hint">The rep receives a one-use activation link that expires after 24 hours.</p>
-          <form id="inviteForm">
+    <div class="admin-main">
+      <header class="topbar">
+        <div class="breadcrumb">AL-QALAM <span>/ <span id="breadcrumbCurrent">OVERVIEW</span></span></div>
+        <div class="secure-session"><span class="secure-dot" aria-hidden="true"></span>Secure admin session</div>
+      </header>
+      <main class="content">
+        <div class="page-heading">
+          <div>
+            <p id="pageEyebrow" class="eyebrow">CONTROL CENTER</p>
+            <h1 id="pageTitle">Overview</h1>
+            <p id="pageDescription">A live snapshot of activity across your material hub.</p>
+          </div>
+          <button class="primary-button" type="button" data-open-invite>+ New invitation</button>
+        </div>
+
+        <section id="overviewView" class="page-view" aria-label="Overview">
+          <p id="overviewStatus" class="status" role="status" aria-live="polite"></p>
+          <div class="metrics-grid">
+            <article class="metric-card">
+              <div class="metric-top"><span class="metric-label">Pending invitations</span><span class="metric-icon" aria-hidden="true">INV</span></div>
+              <strong id="metricPending" class="metric-value">—</strong>
+              <p class="metric-note">Awaiting class-rep activation</p>
+            </article>
+            <article class="metric-card">
+              <div class="metric-top"><span class="metric-label">Active class reps</span><span class="metric-icon" aria-hidden="true">REP</span></div>
+              <strong id="metricReps" class="metric-value">—</strong>
+              <p class="metric-note">Activated rep accounts</p>
+            </article>
+            <article class="metric-card">
+              <div class="metric-top"><span class="metric-label">Student accounts</span><span class="metric-icon" aria-hidden="true">STD</span></div>
+              <strong id="metricStudents" class="metric-value">—</strong>
+              <p class="metric-note">Registered hub members</p>
+            </article>
+            <article class="metric-card">
+              <div class="metric-top"><span class="metric-label">Uploaded materials</span><span class="metric-icon" aria-hidden="true">PDF</span></div>
+              <strong id="metricMaterials" class="metric-value">—</strong>
+              <p class="metric-note">Materials available in the hub</p>
+            </article>
+          </div>
+
+          <div class="overview-grid">
+            <section class="panel" aria-labelledby="activityTitle">
+              <div class="panel-header">
+                <div><h2 id="activityTitle">Recent activity</h2><p>Latest account and material updates recorded by the hub.</p></div>
+              </div>
+              <div class="panel-body">
+                <ul id="activityList" class="activity-list">
+                  <li class="empty-state">Activity will appear here as the hub is used.</li>
+                </ul>
+              </div>
+            </section>
+            <section class="panel" aria-labelledby="overviewInvitesTitle">
+              <div class="panel-header">
+                <div><h2 id="overviewInvitesTitle">Invitation queue</h2><p>Pending class-rep access requests.</p></div>
+                <button class="text-link" type="button" data-view="invitations">Manage all</button>
+              </div>
+              <div class="panel-body">
+                <ul id="overviewPendingList" class="preview-list">
+                  <li class="empty-state">Loading invitations...</li>
+                </ul>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="invitationsView" class="page-view hidden" aria-label="Invitation management">
+          <div class="invitation-tools">
+            <div class="search-field">
+              <label for="invitationSearch">Find an invitation</label>
+              <input id="invitationSearch" type="search" placeholder="Search name, email, reg. number, or department" />
+            </div>
+            <div class="tool-actions">
+              <button id="loadButton" class="secondary-button" type="button">Refresh</button>
+              <button class="primary-button" type="button" data-open-invite>+ New invitation</button>
+            </div>
+          </div>
+          <section class="panel table-panel" aria-labelledby="pendingTitle">
+            <div class="panel-header">
+              <div><h2 id="pendingTitle">Pending invitations</h2><p id="invitationCount" class="table-count">Loading…</p></div>
+              <p id="pendingStatus" class="status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Class rep</th>
+                    <th scope="col">Department / level</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Sent</th>
+                    <th scope="col">Expires</th>
+                    <th scope="col"><span class="hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody id="invitationRows">
+                  <tr><td class="table-empty" colspan="6">Sign in to view invitations.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="inviteDialog" class="modal-backdrop hidden" role="presentation">
+    <section class="invite-dialog" role="dialog" aria-modal="true" aria-labelledby="inviteDialogTitle">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">Class rep access</p>
+          <h2 id="inviteDialogTitle">Create an invitation</h2>
+          <p>The rep receives your message and a one-use activation link, valid for 24 hours.</p>
+        </div>
+        <button id="closeInviteButton" class="close-button" type="button" aria-label="Close invitation form">&times;</button>
+      </div>
+      <form id="inviteForm" class="dialog-body">
+        <div class="form-grid">
+          <div class="form-field">
             <label for="email">Rep email</label>
             <input id="email" type="email" autocomplete="email" placeholder="rep@example.com" required />
-
+          </div>
+          <div class="form-field">
             <label for="regNumber">Registration number</label>
             <input id="regNumber" placeholder="e.g. CIS 23 1075" required />
-
+          </div>
+          <div class="form-field">
             <label for="name">Full name</label>
             <input id="name" autocomplete="name" placeholder="Class representative's name" required />
-
+          </div>
+          <div class="form-field">
             <label for="department">Department</label>
             <input id="department" placeholder="e.g. Computer Science" required />
-
+          </div>
+          <div class="form-field">
             <label for="level">Level</label>
             <select id="level" required>
+              <option value="" disabled selected>Select level</option>
               <option value="100 Level">100 Level</option>
               <option value="200 Level">200 Level</option>
               <option value="300 Level">300 Level</option>
               <option value="400 Level">400 Level</option>
             </select>
-
-            <div class="form-actions">
-              <button id="sendButton" type="submit">Send invitation email</button>
-            </div>
-            <p id="inviteStatus" class="status" role="status" aria-live="polite"></p>
-          </form>
-        </section>
-
-        <section class="panel" aria-labelledby="pendingTitle">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">Access management</p>
-              <h2 id="pendingTitle">Pending invitations</h2>
-            </div>
-            <button id="loadButton" class="secondary" type="button">Refresh</button>
           </div>
-          <p class="hint">Resending creates a fresh link and invalidates the previous one. Canceling invalidates the invitation immediately.</p>
-          <p id="pendingStatus" class="status" role="status" aria-live="polite"></p>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Class rep</th>
-                  <th scope="col">Department / level</th>
-                  <th scope="col">Expires</th>
-                  <th scope="col">Actions</th>
-                </tr>
-              </thead>
-              <tbody id="invitationRows">
-                <tr><td class="empty" colspan="4">Sign in to view invitations.</td></tr>
-              </tbody>
-            </table>
+          <div class="form-field full">
+            <label for="message">Personal message</label>
+            <textarea id="message" rows="5" maxlength="2000" placeholder="Write the message you want included in the invitation email..." required></textarea>
+            <p class="field-hint">Your note is included above the automatic activation instructions. Maximum 2,000 characters.</p>
           </div>
-        </section>
-      </div>
-    </div>
-  </main>
+        </div>
+        <div class="dialog-actions">
+          <p id="inviteStatus" class="status" role="status" aria-live="polite"></p>
+          <button id="cancelInviteButton" class="secondary-button" type="button">Cancel</button>
+          <button id="sendButton" class="primary-button" type="submit">Send message and invitation</button>
+        </div>
+      </form>
+    </section>
+  </div>
   <script src="admin.js"></script>
 </body>
 </html>

@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 const { test } = require('node:test');
 
 test('only an invited rep can create a session or upload', async () => {
@@ -16,13 +17,30 @@ test('only an invited rep can create a session or upload', async () => {
   process.env.GMAIL_USER = 'admin@example.com';
   process.env.GMAIL_APP_PASSWORD = 'test-app-password';
   process.env.APP_BASE_URL = 'http://localhost:3000';
+  process.env.AWS_ENDPOINT_URL = 'https://test-account.r2.cloudflarestorage.com';
+  process.env.AWS_BUCKET_NAME = 'test-material-bucket';
+  process.env.AWS_ACCESS_KEY_ID = 'test-access-key';
+  process.env.AWS_SECRET_ACCESS_KEY = 'test-secret-key';
 
   const app = require('../server');
   let sentMessage;
+  const uploadedObjects = [];
   app.locals.repInviteMailTransport = {
     sendMail: async (message) => {
       sentMessage = message;
       return { messageId: 'test-message' };
+    }
+  };
+  app.locals.r2Client = {
+    send: async (command) => {
+      if (command.constructor.name === 'PutObjectCommand') {
+        uploadedObjects.push(command.input);
+        return {};
+      }
+      if (command.constructor.name === 'GetObjectCommand') {
+        return { Body: Readable.from([Buffer.from('%PDF-1.7 test file')]) };
+      }
+      throw new Error(`Unexpected R2 command: ${command.constructor.name}`);
     }
   };
 
@@ -33,6 +51,9 @@ test('only an invited rep can create a session or upload', async () => {
 
     const deniedList = await fetch(`${origin}/api/admin/rep-invites`);
     assert.equal(deniedList.status, 401);
+
+    const deniedOverview = await fetch(`${origin}/api/admin/overview`);
+    assert.equal(deniedOverview.status, 401);
 
     const publicAdminSignup = await fetch(`${origin}/api/admin/register`, {
       method: 'POST',
@@ -73,6 +94,17 @@ test('only an invited rep can create a session or upload', async () => {
     assert.equal(adminSession.status, 200);
     assert.equal((await adminSession.json()).admin.email, 'admin@example.com');
 
+    const emptyOverviewResponse = await fetch(`${origin}/api/admin/overview`, {
+      headers: { cookie: adminCookie }
+    });
+    assert.equal(emptyOverviewResponse.status, 200);
+    assert.deepEqual((await emptyOverviewResponse.json()).stats, {
+      pendingInvitations: 0,
+      activeRepresentatives: 0,
+      studentAccounts: 0,
+      uploadedMaterials: 0
+    });
+
     const anonymousUpload = await fetch(`${origin}/api/rep/upload`, { method: 'POST' });
     assert.equal(anonymousUpload.status, 401);
 
@@ -84,6 +116,7 @@ test('only an invited rep can create a session or upload', async () => {
     assert.equal(deniedAdminPageRequest.status, 401);
     assert.equal(sentMessage, undefined);
 
+    const invitationMessage = 'Welcome to the class rep team.\nPlease review <script>alert("x")</script> before uploading.';
     const inviteResponse = await fetch(`${origin}/api/admin/rep-invites`, {
       method: 'POST',
       headers: {
@@ -95,11 +128,22 @@ test('only an invited rep can create a session or upload', async () => {
         regNumber: 'CIS 23 1075',
         name: 'Test Rep',
         department: 'Computer Science',
-        level: '300 Level'
+        level: '300 Level',
+        message: invitationMessage
       })
     });
     assert.equal(inviteResponse.status, 201);
     assert.equal(sentMessage.to, 'rep@example.com');
+    assert.ok(sentMessage.text.includes(invitationMessage));
+    assert.ok(sentMessage.html.includes('Welcome to the class rep team.<br>Please review &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; before uploading.'));
+    assert.equal(sentMessage.html.includes('<script>'), false);
+
+    const pendingOverviewResponse = await fetch(`${origin}/api/admin/overview`, {
+      headers: { cookie: adminCookie }
+    });
+    const pendingOverview = await pendingOverviewResponse.json();
+    assert.equal(pendingOverview.stats.pendingInvitations, 1);
+    assert.match(pendingOverview.activity[0].title, /Test Rep/);
 
     const inviteToken = sentMessage.text.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
     assert.ok(inviteToken);
@@ -121,6 +165,7 @@ test('only an invited rep can create a session or upload', async () => {
       }
     );
     assert.equal(resendResponse.status, 200);
+    assert.ok(sentMessage.text.includes(invitationMessage));
     const resentInviteToken = sentMessage.text.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
     assert.ok(resentInviteToken);
     assert.notEqual(resentInviteToken, inviteToken);
@@ -155,11 +200,39 @@ test('only an invited rep can create a session or upload', async () => {
     assert.equal(sessionBody.rep.email, 'rep@example.com');
     assert.equal('passwordHash' in sessionBody.rep, false);
 
+    const activeOverviewResponse = await fetch(`${origin}/api/admin/overview`, {
+      headers: { cookie: adminCookie }
+    });
+    const activeOverview = await activeOverviewResponse.json();
+    assert.equal(activeOverview.stats.pendingInvitations, 0);
+    assert.equal(activeOverview.stats.activeRepresentatives, 1);
+
     const authenticatedUpload = await fetch(`${origin}/api/rep/upload`, {
       method: 'POST',
       headers: { cookie: repCookie }
     });
     assert.equal(authenticatedUpload.status, 400);
+
+    const pdfForm = new FormData();
+    pdfForm.set('courseCode', 'CIS 301');
+    pdfForm.set('title', 'Architecture notes');
+    pdfForm.set('pdfFile', new Blob(['%PDF-1.7 test file'], { type: 'application/pdf' }), 'notes.pdf');
+    const r2UploadResponse = await fetch(`${origin}/api/rep/upload`, {
+      method: 'POST',
+      headers: { cookie: repCookie },
+      body: pdfForm
+    });
+    assert.equal(r2UploadResponse.status, 201);
+    const uploadedMaterial = (await r2UploadResponse.json()).material;
+    assert.equal(uploadedObjects.length, 1);
+    assert.equal(uploadedObjects[0].Bucket, 'test-material-bucket');
+    assert.match(uploadedObjects[0].Key, /^materials\/.+\/notes\.pdf$/);
+    assert.match(uploadedMaterial.fileUrl, /^\/api\/materials\/.+\/file$/);
+
+    const r2FileResponse = await fetch(`${origin}${uploadedMaterial.fileUrl}`);
+    assert.equal(r2FileResponse.status, 200);
+    assert.equal(r2FileResponse.headers.get('content-type'), 'application/pdf');
+    assert.equal(await r2FileResponse.text(), '%PDF-1.7 test file');
 
     const replayResponse = await fetch(`${origin}/api/rep/invites/accept`, {
       method: 'POST',

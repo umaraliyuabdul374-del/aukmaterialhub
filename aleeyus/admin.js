@@ -9,11 +9,37 @@ const adminIdentity = document.getElementById('adminIdentity');
 const logoutButton = document.getElementById('logoutButton');
 const inviteStatus = document.getElementById('inviteStatus');
 const pendingStatus = document.getElementById('pendingStatus');
+const overviewStatus = document.getElementById('overviewStatus');
 const invitationRows = document.getElementById('invitationRows');
+const invitationSearch = document.getElementById('invitationSearch');
+const invitationCount = document.getElementById('invitationCount');
 const inviteForm = document.getElementById('inviteForm');
 const sendButton = document.getElementById('sendButton');
 const loadButton = document.getElementById('loadButton');
+const inviteDialog = document.getElementById('inviteDialog');
+const closeInviteButton = document.getElementById('closeInviteButton');
+const cancelInviteButton = document.getElementById('cancelInviteButton');
+const activityList = document.getElementById('activityList');
+const overviewPendingList = document.getElementById('overviewPendingList');
+const pageTitle = document.getElementById('pageTitle');
+const pageDescription = document.getElementById('pageDescription');
+const breadcrumbCurrent = document.getElementById('breadcrumbCurrent');
+const pendingNavCount = document.getElementById('pendingNavCount');
 let currentAdmin = null;
+let invitations = [];
+
+const viewCopy = {
+  overview: {
+    title: 'Overview',
+    description: 'A live snapshot of activity across your material hub.',
+    breadcrumb: 'OVERVIEW'
+  },
+  invitations: {
+    title: 'Invitations',
+    description: 'Compose, track, resend, or revoke class-rep access invitations.',
+    breadcrumb: 'INVITATIONS'
+  }
+};
 
 function setStatus(element, message, type = '') {
   element.className = `status${type ? ` ${type}` : ''}`;
@@ -24,18 +50,44 @@ function setAdminView(admin) {
   currentAdmin = admin;
   loginPanel.classList.toggle('hidden', Boolean(admin));
   adminPanel.classList.toggle('hidden', !admin);
-  adminIdentity.textContent = admin ? `Signed in as ${admin.email}` : '';
+  adminIdentity.textContent = admin ? admin.email : '';
+  if (admin) showView('overview');
+}
+
+function showView(name) {
+  const copy = viewCopy[name];
+  if (!copy) return;
+
+  document.querySelectorAll('.page-view').forEach((view) => {
+    view.classList.toggle('hidden', view.id !== `${name}View`);
+  });
+  document.querySelectorAll('.nav-link[data-view]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.view === name);
+    button.setAttribute('aria-current', button.dataset.view === name ? 'page' : 'false');
+  });
+  pageTitle.textContent = copy.title;
+  pageDescription.textContent = copy.description;
+  breadcrumbCurrent.textContent = copy.breadcrumb;
 }
 
 async function adminRequest(url, options = {}) {
-  const response = await fetch(url, {
-    ...options,
-    credentials: 'same-origin',
-    headers: options.headers || {}
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      credentials: 'same-origin',
+      headers: options.headers || {}
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error('Cannot reach the app API. Start the server with npm start, then open http://localhost:3000/admin.html.');
+    }
+    throw error;
+  }
+
   const contentType = response.headers.get('content-type') || '';
   if (response.status !== 204 && !contentType.includes('application/json')) {
-    throw new Error('Could not reach the app API. Start the app with npm start and open this page from the app server.');
+    throw new Error('The app returned a page instead of API data. Open the admin page from http://localhost:3000/admin.html.');
   }
   const data = response.status === 204 ? null : await response.json();
   if (!response.ok) {
@@ -51,44 +103,160 @@ async function adminRequest(url, options = {}) {
 function makeCell(primary, secondary) {
   const cell = document.createElement('td');
   const title = document.createElement('strong');
-  title.textContent = primary;
-  const detail = document.createElement('span');
-  detail.textContent = secondary;
-  cell.append(title, detail);
+  title.textContent = primary || '—';
+  cell.append(title);
+  if (secondary) {
+    const detail = document.createElement('span');
+    detail.textContent = secondary;
+    cell.append(detail);
+  }
   return cell;
 }
 
-function formatDate(value) {
+function formatDate(value, options = {}) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
+  return Number.isNaN(date.getTime())
+    ? 'Unknown'
+    : date.toLocaleString(undefined, options);
 }
 
-function renderInvitations(invitations) {
+function formatRelativeTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Time unavailable';
+  const minutes = Math.round((date.getTime() - Date.now()) / 60000);
+  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  if (Math.abs(minutes) < 60) return formatter.format(minutes, 'minute');
+  const hours = Math.round(minutes / 60);
+  if (Math.abs(hours) < 24) return formatter.format(hours, 'hour');
+  return formatter.format(Math.round(hours / 24), 'day');
+}
+
+function formatExpiry(value) {
+  const remaining = Date.parse(value) - Date.now();
+  if (!Number.isFinite(remaining)) return 'Expiry unknown';
+  if (remaining <= 0) return 'Expired';
+  const hours = Math.ceil(remaining / 3600000);
+  return hours < 24 ? `Expires in ${hours}h` : `Expires in ${Math.ceil(hours / 24)}d`;
+}
+
+function renderActivity(items) {
+  activityList.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement('li');
+    empty.className = 'empty-state';
+    empty.textContent = 'No recent activity has been recorded yet.';
+    activityList.append(empty);
+    return;
+  }
+
+  const symbols = {
+    invitation: 'IN',
+    representative: 'RP',
+    student: 'ST',
+    material: 'PDF'
+  };
+  for (const item of items) {
+    const row = document.createElement('li');
+    row.className = 'activity-item';
+    const icon = document.createElement('span');
+    icon.className = 'activity-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = symbols[item.type] || 'UP';
+    const copy = document.createElement('div');
+    copy.className = 'activity-copy';
+    const title = document.createElement('strong');
+    title.textContent = item.title;
+    const detail = document.createElement('span');
+    detail.textContent = item.detail || '';
+    const time = document.createElement('time');
+    time.className = 'activity-time';
+    time.dateTime = item.at;
+    time.textContent = formatRelativeTime(item.at);
+    copy.append(title, detail);
+    row.append(icon, copy, time);
+    activityList.append(row);
+  }
+}
+
+function renderPendingPreview(items) {
+  overviewPendingList.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement('li');
+    empty.className = 'empty-state';
+    empty.textContent = 'No pending invitations. Create one when you are ready to onboard a class rep.';
+    overviewPendingList.append(empty);
+    return;
+  }
+
+  for (const invitation of items.slice(0, 5)) {
+    const row = document.createElement('li');
+    row.className = 'preview-item';
+    const copy = document.createElement('div');
+    copy.className = 'preview-main';
+    const name = document.createElement('strong');
+    name.textContent = invitation.name;
+    const detail = document.createElement('span');
+    detail.textContent = `${invitation.email} · ${invitation.department}`;
+    const expiry = document.createElement('span');
+    expiry.className = 'expiry-tag';
+    expiry.textContent = formatExpiry(invitation.expiresAt);
+    copy.append(name, detail);
+    row.append(copy, expiry);
+    overviewPendingList.append(row);
+  }
+}
+
+function renderInvitations() {
+  const query = invitationSearch.value.trim().toLowerCase();
+  const matching = invitations.filter((invitation) => [
+    invitation.name,
+    invitation.email,
+    invitation.regNumber,
+    invitation.department,
+    invitation.level
+  ].some((value) => String(value || '').toLowerCase().includes(query)));
+
   invitationRows.replaceChildren();
-  if (!invitations.length) {
+  invitationCount.textContent = query
+    ? `${matching.length} of ${invitations.length} pending invitation${invitations.length === 1 ? '' : 's'}`
+    : `${invitations.length} pending invitation${invitations.length === 1 ? '' : 's'}`;
+
+  if (!matching.length) {
     const row = document.createElement('tr');
     const cell = document.createElement('td');
-    cell.colSpan = 4;
-    cell.className = 'empty';
-    cell.textContent = 'There are no pending invitations.';
+    cell.colSpan = 6;
+    cell.className = 'table-empty';
+    cell.textContent = query ? 'No invitations match your search.' : 'No pending invitations. Create an invitation to get started.';
     row.append(cell);
     invitationRows.append(row);
     return;
   }
 
-  for (const invitation of invitations) {
+  for (const invitation of matching) {
     const row = document.createElement('tr');
     row.append(
       makeCell(invitation.name, `${invitation.email} · ${invitation.regNumber}`),
-      makeCell(invitation.department, invitation.level),
-      makeCell(formatDate(invitation.expiresAt), invitation.sentAt ? `Sent ${formatDate(invitation.sentAt)}` : ''),
+      makeCell(invitation.department, invitation.level)
+    );
+
+    const status = document.createElement('td');
+    const badge = document.createElement('span');
+    badge.className = 'status-pill';
+    badge.textContent = 'Pending';
+    status.append(badge);
+    row.append(status);
+
+    row.append(
+      makeCell(formatDate(invitation.sentAt, { dateStyle: 'medium' })),
+      makeCell(formatDate(invitation.expiresAt, { dateStyle: 'medium', timeStyle: 'short' }))
     );
 
     const actions = document.createElement('td');
-    actions.className = 'actions';
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'row-actions';
     for (const [action, label, className] of [
-      ['resend', 'Resend', 'secondary'],
-      ['cancel', 'Cancel', 'danger']
+      ['resend', 'Resend', 'secondary-button'],
+      ['cancel', 'Revoke', 'danger-button']
     ]) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -96,23 +264,42 @@ function renderInvitations(invitations) {
       button.dataset.action = action;
       button.dataset.inviteId = invitation.id;
       button.textContent = label;
-      actions.append(button);
+      actionGroup.append(button);
     }
+    actions.append(actionGroup);
     row.append(actions);
     invitationRows.append(row);
   }
 }
 
-async function loadInvitations({ clearPendingStatus = true } = {}) {
-  if (!currentAdmin) return;
+async function loadOverview() {
+  setStatus(overviewStatus, 'Refreshing dashboard...');
+  try {
+    const data = await adminRequest('/api/admin/overview');
+    document.getElementById('metricPending').textContent = data.stats.pendingInvitations;
+    document.getElementById('metricReps').textContent = data.stats.activeRepresentatives;
+    document.getElementById('metricStudents').textContent = data.stats.studentAccounts;
+    document.getElementById('metricMaterials').textContent = data.stats.uploadedMaterials;
+    pendingNavCount.textContent = data.stats.pendingInvitations;
+    renderActivity(data.activity);
+    setStatus(overviewStatus, '');
+  } catch (error) {
+    setStatus(overviewStatus, error.message || 'Could not load the dashboard.', 'error');
+  }
+}
 
+async function loadInvitations({ clearStatus = true } = {}) {
   loadButton.disabled = true;
-  if (clearPendingStatus) setStatus(pendingStatus, '');
-  setStatus(pendingStatus, 'Loading invitations...');
+  if (clearStatus) setStatus(pendingStatus, '');
   try {
     const data = await adminRequest('/api/admin/rep-invites');
-    renderInvitations(data.invitations);
-    setStatus(pendingStatus, `Loaded ${data.invitations.length} pending invitation${data.invitations.length === 1 ? '' : 's'}.`, 'success');
+    invitations = data.invitations;
+    renderInvitations();
+    renderPendingPreview(invitations);
+    pendingNavCount.textContent = invitations.length;
+    if (clearStatus) {
+      setStatus(pendingStatus, `Updated ${formatDate(new Date(), { timeStyle: 'short' })}.`);
+    }
   } catch (error) {
     setStatus(pendingStatus, error.message || 'Could not load invitations.', 'error');
   } finally {
@@ -120,10 +307,28 @@ async function loadInvitations({ clearPendingStatus = true } = {}) {
   }
 }
 
+async function refreshWorkspace() {
+  await Promise.all([loadOverview(), loadInvitations()]);
+}
+
+function openInviteDialog() {
+  inviteDialog.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  setStatus(inviteStatus, '');
+  document.getElementById('email').focus();
+}
+
+function closeInviteDialog() {
+  if (sendButton.disabled) return;
+  inviteDialog.classList.add('hidden');
+  document.body.style.overflow = '';
+  setStatus(inviteStatus, '');
+}
+
 loginForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   loginButton.disabled = true;
-  setStatus(loginStatus, 'Signing in...');
+  setStatus(loginStatus, 'Verifying your credentials...');
   try {
     const data = await adminRequest('/api/admin/login', {
       method: 'POST',
@@ -136,7 +341,7 @@ loginForm.addEventListener('submit', async (event) => {
     adminPasswordInput.value = '';
     setAdminView(data.admin);
     setStatus(loginStatus, '');
-    await loadInvitations();
+    await refreshWorkspace();
   } catch (error) {
     adminPasswordInput.value = '';
     setStatus(loginStatus, error.message || 'Could not sign in.', 'error');
@@ -150,23 +355,41 @@ logoutButton.addEventListener('click', async () => {
   try {
     await adminRequest('/api/admin/logout', { method: 'POST' });
     setAdminView(null);
-    renderInvitations([]);
-    setStatus(loginStatus, 'You have signed out.', 'success');
+    invitations = [];
+    renderInvitations();
+    setStatus(loginStatus, 'You have signed out.');
   } catch (error) {
-    setStatus(pendingStatus, error.message || 'Could not sign out.', 'error');
+    setStatus(overviewStatus, error.message || 'Could not sign out.', 'error');
   } finally {
     logoutButton.disabled = false;
   }
 });
 
-loadButton.addEventListener('click', loadInvitations);
+document.querySelectorAll('button[data-view]').forEach((button) => {
+  button.addEventListener('click', () => showView(button.dataset.view));
+});
+document.querySelectorAll('[data-open-invite]').forEach((button) => {
+  button.addEventListener('click', openInviteDialog);
+});
+invitationSearch.addEventListener('input', renderInvitations);
+loadButton.addEventListener('click', refreshWorkspace);
+closeInviteButton.addEventListener('click', closeInviteDialog);
+cancelInviteButton.addEventListener('click', closeInviteDialog);
+inviteDialog.addEventListener('click', (event) => {
+  if (event.target === inviteDialog) closeInviteDialog();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !inviteDialog.classList.contains('hidden')) {
+    closeInviteDialog();
+  }
+});
 
 inviteForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!currentAdmin) return;
 
   sendButton.disabled = true;
-  setStatus(inviteStatus, 'Sending invitation email...');
+  setStatus(inviteStatus, 'Sending the message and secure invitation...');
   try {
     await adminRequest('/api/admin/rep-invites', {
       method: 'POST',
@@ -176,12 +399,16 @@ inviteForm.addEventListener('submit', async (event) => {
         regNumber: document.getElementById('regNumber').value,
         name: document.getElementById('name').value,
         department: document.getElementById('department').value,
-        level: document.getElementById('level').value
+        level: document.getElementById('level').value,
+        message: document.getElementById('message').value
       })
     });
     inviteForm.reset();
-    setStatus(inviteStatus, 'Invitation sent. It expires in 24 hours.', 'success');
-    await loadInvitations();
+    inviteDialog.classList.add('hidden');
+    document.body.style.overflow = '';
+    showView('invitations');
+    await refreshWorkspace();
+    setStatus(pendingStatus, 'Invitation email sent. Its activation link expires in 24 hours.', 'success');
   } catch (error) {
     setStatus(inviteStatus, error.message || 'Could not send the invitation.', 'error');
   } finally {
@@ -194,25 +421,26 @@ invitationRows.addEventListener('click', async (event) => {
   if (!button) return;
 
   const { action, inviteId } = button.dataset;
-  if (action === 'cancel' && !window.confirm('Cancel this invitation? Its activation link will stop working.')) {
+  if (action === 'cancel' && !window.confirm('Revoke this invitation? The activation link will stop working immediately.')) {
     return;
   }
 
   button.disabled = true;
-  setStatus(pendingStatus, action === 'resend' ? 'Sending a new invitation link...' : 'Canceling invitation...');
+  setStatus(pendingStatus, action === 'resend' ? 'Sending a new invitation link...' : 'Revoking invitation...');
   try {
     if (action === 'resend') {
       await adminRequest(`/api/admin/rep-invites/${encodeURIComponent(inviteId)}/resend`, {
         method: 'POST'
       });
-      setStatus(pendingStatus, 'New invitation sent. The old link is no longer valid.', 'success');
+      await refreshWorkspace();
+      setStatus(pendingStatus, 'A fresh invitation was sent. The previous link is invalid.', 'success');
     } else {
       await adminRequest(`/api/admin/rep-invites/${encodeURIComponent(inviteId)}`, {
         method: 'DELETE'
       });
-      setStatus(pendingStatus, 'Invitation canceled.', 'success');
+      await refreshWorkspace();
+      setStatus(pendingStatus, 'Invitation revoked. Its activation link can no longer be used.', 'success');
     }
-    await loadInvitations({ clearPendingStatus: false });
   } catch (error) {
     setStatus(pendingStatus, error.message || 'Could not update this invitation.', 'error');
   } finally {
@@ -224,14 +452,14 @@ async function restoreAdminSession() {
   try {
     const data = await adminRequest('/api/admin/session');
     setAdminView(data.admin);
-    await loadInvitations();
+    await refreshWorkspace();
   } catch (error) {
     setAdminView(null);
-    setStatus(
-      loginStatus,
-      error.message.includes('sign in') ? 'Sign in with the configured admin email and password.' : error.message,
-      error.message.includes('sign in') ? '' : 'error'
-    );
+    if (error.message.includes('sign in')) {
+      setStatus(loginStatus, 'Sign in with the configured admin email and password.');
+    } else {
+      setStatus(loginStatus, error.message, 'error');
+    }
   }
 }
 

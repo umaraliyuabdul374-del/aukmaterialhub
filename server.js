@@ -7,13 +7,14 @@ const crypto = require('crypto');
 const { promisify } = require('util');
 const cors = require('cors');
 const nodemailer = require('nodemailer');
+const { GetObjectCommand, PutObjectCommand, S3Client } = require('@aws-sdk/client-s3');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const scrypt = promisify(crypto.scrypt);
 
 const publicDir = path.join(__dirname, 'aleeyus');
-const uploadsDir = path.join(__dirname, 'uploads');
+const uploadsDir = process.env.UPLOAD_DIR || path.join(__dirname, 'uploads');
 const dataDir = process.env.DATA_DIR || path.join(__dirname, 'data');
 const usersFile = path.join(dataDir, 'users.json');
 const materialsFile = path.join(dataDir, 'materials.json');
@@ -24,8 +25,29 @@ const adminSessionsFile = path.join(dataDir, 'admin-sessions.json');
 const REP_INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 const REP_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const r2Settings = {
+  endpoint: process.env.AWS_ENDPOINT_URL,
+  bucket: process.env.AWS_BUCKET_NAME,
+  accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+  secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY
+};
+const r2Configured = Object.values(r2Settings).every(Boolean);
+const configuredR2Client = r2Configured
+  ? new S3Client({
+      endpoint: r2Settings.endpoint,
+      region: 'auto',
+      credentials: {
+        accessKeyId: r2Settings.accessKeyId,
+        secretAccessKey: r2Settings.secretAccessKey
+      }
+    })
+  : null;
 
 [publicDir, uploadsDir, dataDir].forEach((dir) => fs.mkdirSync(dir, { recursive: true }));
+
+if (Object.values(r2Settings).some(Boolean) && !r2Configured) {
+  console.error('Cloudflare R2 configuration is incomplete. PDF uploads will use local storage until all AWS_* R2 settings are configured.');
+}
 
 app.use(cors());
 app.use(express.json());
@@ -45,6 +67,14 @@ function writeJson(filePath, data) {
   const tmp = filePath + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
   fs.renameSync(tmp, filePath);
+}
+
+function getR2Client() {
+  return app.locals.r2Client || configuredR2Client;
+}
+
+function getR2BucketName() {
+  return app.locals.r2BucketName || r2Settings.bucket;
 }
 
 function hashPassword(password) {
@@ -227,6 +257,66 @@ app.get('/api/admin/session', requireAdminSession, (req, res) => {
   res.json({ admin: req.admin });
 });
 
+app.get('/api/admin/overview', requireAdminSession, (req, res) => {
+  const pendingInvitations = readJson(repInvitesFile, []).filter(
+    (invite) => Date.parse(invite.expiresAt) > Date.now()
+  );
+  const reps = readJson(repsFile, []);
+  const students = readJson(usersFile, []);
+  const materials = readJson(materialsFile, []);
+  const activity = [];
+
+  function addActivity(type, title, detail, timestamp) {
+    const time = Date.parse(timestamp || '');
+    if (!Number.isFinite(time)) return;
+    activity.push({ type, title, detail, at: new Date(time).toISOString() });
+  }
+
+  for (const invite of pendingInvitations) {
+    addActivity(
+      'invitation',
+      `Invitation sent to ${invite.name}`,
+      `${invite.department} · ${invite.level}`,
+      invite.sentAt
+    );
+  }
+  for (const rep of reps) {
+    addActivity(
+      'representative',
+      `${rep.name} activated as a class rep`,
+      `${rep.department} · ${rep.level}`,
+      rep.createdAt
+    );
+  }
+  for (const student of students) {
+    addActivity(
+      'student',
+      `${student.fullName} created a student account`,
+      student.department,
+      student.createdAt
+    );
+  }
+  for (const material of materials) {
+    addActivity(
+      'material',
+      `${material.title} uploaded`,
+      `${material.courseCode} · ${material.department}`,
+      material.uploadedAt
+    );
+  }
+
+  activity.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  res.json({
+    stats: {
+      pendingInvitations: pendingInvitations.length,
+      activeRepresentatives: reps.length,
+      studentAccounts: students.length,
+      uploadedMaterials: materials.length
+    },
+    activity: activity.slice(0, 8)
+  });
+});
+
 app.post('/api/admin/logout', requireAdminSession, (req, res) => {
   const sessions = readJson(adminSessionsFile, []);
   writeJson(
@@ -290,12 +380,17 @@ function getRepInviteEmailConfiguration() {
 async function sendRepInviteEmail(invite, token, { baseUrl, transport, from }) {
   const inviteUrl = new URL('/rep-invite.html', baseUrl);
   inviteUrl.hash = `token=${token}`;
+  const personalMessage = String(invite.message || '').trim();
+  const textMessage = personalMessage ? `${personalMessage}\n\n` : '';
+  const htmlMessage = personalMessage
+    ? `<p>${escapeHtml(personalMessage).replace(/\r?\n/g, '<br>')}</p>`
+    : '';
   await transport.sendMail({
     from,
     to: invite.email,
     subject: 'Your Al-Qalam class-rep invitation',
-    text: `Hello ${invite.name},\n\nYou have been invited to upload course materials as the class rep for ${invite.department}, ${invite.level}.\n\nAccept your invitation and set your password within 24 hours:\n${inviteUrl.href}\n\nIf you were not expecting this invitation, you can ignore this email.`,
-    html: `<p>Hello ${escapeHtml(invite.name)},</p><p>You have been invited to upload course materials as the class rep for ${escapeHtml(invite.department)}, ${escapeHtml(invite.level)}.</p><p><a href="${inviteUrl.href}">Accept your class-rep invitation</a>. This link expires in 24 hours.</p><p>If you were not expecting this invitation, you can ignore this email.</p>`
+    text: `Hello ${invite.name},\n\n${textMessage}You have been invited to upload course materials as the class rep for ${invite.department}, ${invite.level}.\n\nAccept your invitation and set your password within 24 hours:\n${inviteUrl.href}\n\nIf you were not expecting this invitation, you can ignore this email.`,
+    html: `<p>Hello ${escapeHtml(invite.name)},</p>${htmlMessage}<p>You have been invited to upload course materials as the class rep for ${escapeHtml(invite.department)}, ${escapeHtml(invite.level)}.</p><p><a href="${inviteUrl.href}">Accept your class-rep invitation</a>. This link expires in 24 hours.</p><p>If you were not expecting this invitation, you can ignore this email.</p>`
   });
 }
 
@@ -311,12 +406,16 @@ function createRepSession(repId, res) {
 }
 
 app.post('/api/admin/rep-invites', requireAdminSession, asyncRoute(async (req, res) => {
-  const { email, regNumber, name, department, level } = req.body || {};
+  const { email, regNumber, name, department, level, message } = req.body || {};
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanRegNumber = String(regNumber || '').trim().toUpperCase();
   const cleanName = String(name || '').trim();
   const cleanDepartment = String(department || '').trim();
   const cleanLevel = String(level || '').trim();
+  if (message !== undefined && typeof message !== 'string') {
+    return res.status(400).json({ error: 'The personal message must be plain text.' });
+  }
+  const cleanMessage = typeof message === 'string' ? message.trim() : '';
 
   if (
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
@@ -326,6 +425,9 @@ app.post('/api/admin/rep-invites', requireAdminSession, asyncRoute(async (req, r
     !cleanLevel
   ) {
     return res.status(400).json({ error: 'Enter a valid email and all class-rep details.' });
+  }
+  if (cleanMessage.length > 2000) {
+    return res.status(400).json({ error: 'The personal message must be 2,000 characters or fewer.' });
   }
 
   const emailConfiguration = getRepInviteEmailConfiguration();
@@ -356,6 +458,7 @@ app.post('/api/admin/rep-invites', requireAdminSession, asyncRoute(async (req, r
     name: cleanName,
     department: cleanDepartment,
     level: cleanLevel,
+    message: cleanMessage,
     tokenHash: hashInviteToken(token),
     sentAt: new Date(now).toISOString(),
     expiresAt: new Date(now + REP_INVITE_TTL_MS).toISOString()
@@ -592,16 +695,22 @@ app.post('/api/auth/email-login', (req, res) => {
 });
 
 // ---------- Class Rep PDF Upload ----------
+function safeUploadName(filename) {
+  return path
+    .basename(String(filename).replace(/\\/g, '/'))
+    .replace(/[^A-Za-z0-9._-]/g, '_');
+}
+
 const storage = multer.diskStorage({
   destination: (_, __, cb) => cb(null, uploadsDir),
   filename: (_, file, cb) => {
-    const safeName = file.originalname.replace(/[^A-Za-z0-9._-]/g, '_');
+    const safeName = safeUploadName(file.originalname);
     cb(null, `${Date.now()}-${safeName}`);
   }
 });
 
 const upload = multer({
-  storage,
+  storage: r2Configured ? multer.memoryStorage() : storage,
   fileFilter: (_, file, cb) => {
     const isPdf = file.mimetype === 'application/pdf' || /\.pdf$/i.test(file.originalname);
     cb(isPdf ? null : new Error('Only PDF files are allowed.'), isPdf);
@@ -609,7 +718,7 @@ const upload = multer({
   limits: { fileSize: 20 * 1024 * 1024 } // 20MB max
 });
 
-app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), (req, res) => {
+app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), asyncRoute(async (req, res) => {
   const { courseCode, title } = req.body || {};
 
   if (!req.file) {
@@ -617,16 +726,37 @@ app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), (req, r
   }
 
   if (!courseCode) {
-    fs.unlink(req.file.path, () => {});
+    if (req.file.path) fs.unlink(req.file.path, () => {});
     return res.status(400).json({ error: 'Course is required.' });
+  }
+
+  const recordId = crypto.randomUUID();
+  const r2Client = getR2Client();
+  const fileName = r2Client
+    ? `materials/${recordId}/${safeUploadName(req.file.originalname)}`
+    : req.file.filename;
+  if (r2Client) {
+    try {
+      await r2Client.send(new PutObjectCommand({
+        Bucket: getR2BucketName(),
+        Key: fileName,
+        Body: req.file.buffer,
+        ContentLength: req.file.size,
+        ContentType: 'application/pdf'
+      }));
+    } catch (error) {
+      console.error('Cloudflare R2 PDF upload failed:', error.message);
+      return res.status(502).json({ error: 'Could not store the PDF in Cloudflare R2.' });
+    }
   }
 
   const materials = readJson(materialsFile, []);
   const record = {
-    id: crypto.randomUUID(),
+    id: recordId,
     title: String(title || req.file.originalname).trim(),
-    fileName: req.file.filename,
-    fileUrl: `/uploads/${req.file.filename}`,
+    fileName,
+    fileUrl: r2Client ? `/api/materials/${recordId}/file` : `/uploads/${fileName}`,
+    storageProvider: r2Client ? 'r2' : 'local',
     repRegNumber: req.rep.regNumber,
     uploadedBy: req.rep.name,
     department: req.rep.department,
@@ -639,7 +769,52 @@ app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), (req, r
   writeJson(materialsFile, materials);
 
   res.status(201).json({ success: true, material: record });
-});
+}));
+
+app.get('/api/materials/:materialId/file', asyncRoute(async (req, res) => {
+  const material = readJson(materialsFile, []).find(
+    (item) => item.id === req.params.materialId && item.storageProvider === 'r2'
+  );
+  if (!material) {
+    return res.status(404).json({ error: 'PDF not found.' });
+  }
+
+  const r2Client = getR2Client();
+  if (!r2Client) {
+    return res.status(503).json({ error: 'Cloudflare R2 is not configured on this server.' });
+  }
+
+  let object;
+  try {
+    object = await r2Client.send(new GetObjectCommand({
+      Bucket: getR2BucketName(),
+      Key: material.fileName
+    }));
+  } catch (error) {
+    console.error('Cloudflare R2 PDF retrieval failed:', error.message);
+    return res.status(502).json({ error: 'Could not retrieve the PDF from Cloudflare R2.' });
+  }
+
+  if (!object.Body || typeof object.Body.pipe !== 'function') {
+    return res.status(502).json({ error: 'Cloudflare R2 returned an unreadable PDF stream.' });
+  }
+
+  const downloadName = safeUploadName(path.basename(material.fileName));
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `inline; filename="${downloadName}"`,
+    'X-Content-Type-Options': 'nosniff'
+  });
+  object.Body.on('error', (error) => {
+    console.error('Cloudflare R2 PDF stream failed:', error.message);
+    if (!res.headersSent) {
+      res.status(502).json({ error: 'Could not stream the PDF from Cloudflare R2.' });
+    } else {
+      res.destroy(error);
+    }
+  });
+  object.Body.pipe(res);
+}));
 
 app.get('/api/materials', (req, res) => {
   const { department, level, course } = req.query;
