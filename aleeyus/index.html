@@ -192,6 +192,45 @@
       text-decoration: underline;
       cursor: pointer;
     }
+    .remembered-emails { margin: -4px 0 14px; }
+    .remembered-email-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+    .remembered-email-heading button,
+    .remembered-email-remove {
+      padding: 3px 6px;
+      border: 0;
+      background: transparent;
+      color: var(--primary-green);
+      font: inherit;
+      cursor: pointer;
+    }
+    .remembered-email-list { display: grid; gap: 6px; }
+    .remembered-email-option {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      background: #f8fafc;
+    }
+    .remembered-email-option:hover { border-color: var(--primary-green); background: #f0f7f3; }
+    .remembered-email-select {
+      flex: 1;
+      padding: 8px 10px;
+      border: 0;
+      background: transparent;
+      color: var(--text-main);
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .remembered-email-remove { color: var(--text-muted); font-size: 17px; }
     .session-note { margin: 8px 0 14px; color: var(--text-muted); font-size: 12px; text-align: center; }
     :focus-visible { outline: 3px solid rgba(0, 102, 51, .28); outline-offset: 2px; }
 
@@ -332,6 +371,14 @@
     <div id="loginCard" class="portal-card hidden">
       <h2 class="card-title">Continue with email</h2>
       <p class="card-subtitle">Enter the email and password for your student account.</p>
+
+      <div id="rememberedEmailSuggestions" class="remembered-emails hidden">
+        <div class="remembered-email-heading">
+          <span>Recently used emails</span>
+          <button type="button" onclick="clearRememberedStudentEmails()">Forget all</button>
+        </div>
+        <div id="rememberedEmailList" class="remembered-email-list"></div>
+      </div>
 
       <div class="form-group">
         <label for="loginEmailInput">Email Address</label>

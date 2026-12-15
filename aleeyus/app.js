@@ -1174,6 +1174,7 @@ let currentRep = null;
 let chosenDept = '';
 let chosenLevel = '';
 let chosenCourse = '';
+const rememberedStudentEmailsKey = 'alqalam.student.recent-emails.v1';
 
 const allCards = [
   'entryCard',
@@ -1190,6 +1191,9 @@ function showCard(cardId) {
   allCards.forEach((id) => {
     document.getElementById(id).classList.toggle('hidden', id !== cardId);
   });
+  if (cardId === 'loginCard') {
+    renderRememberedStudentEmails(document.getElementById('loginEmailInput').value);
+  }
   if (cardId === 'repUploadCard') {
     void renderRepState();
   }
@@ -1204,6 +1208,87 @@ function togglePasswordVisibility(inputId, button) {
   button.innerHTML = shouldShow
     ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l18 18"></path><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.7 15.7 0 0 1-3.1 3.8"></path><path d="M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10.5 10.5 0 0 0 4-.8"></path></svg>'
     : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+}
+
+function getRememberedStudentEmails() {
+  try {
+    const savedEmails = JSON.parse(localStorage.getItem(rememberedStudentEmailsKey) || '[]');
+    if (!Array.isArray(savedEmails)) return [];
+    return [...new Set(savedEmails
+      .filter((email) => typeof email === 'string')
+      .map((email) => email.trim().toLowerCase())
+      .filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))]
+      .slice(0, 5);
+  } catch (error) {
+    console.warn('Could not read remembered sign-in emails from browser storage.', error);
+    return [];
+  }
+}
+
+function saveRememberedStudentEmails(emails) {
+  try {
+    localStorage.setItem(rememberedStudentEmailsKey, JSON.stringify(emails.slice(0, 5)));
+  } catch (error) {
+    console.warn('Could not save remembered sign-in emails in browser storage.', error);
+  }
+}
+
+function rememberStudentEmail(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return;
+  const emails = getRememberedStudentEmails().filter((savedEmail) => savedEmail !== cleanEmail);
+  saveRememberedStudentEmails([cleanEmail, ...emails]);
+  renderRememberedStudentEmails(document.getElementById('loginEmailInput').value);
+}
+
+function forgetRememberedStudentEmail(email) {
+  const emails = getRememberedStudentEmails().filter((savedEmail) => savedEmail !== email);
+  saveRememberedStudentEmails(emails);
+  renderRememberedStudentEmails(document.getElementById('loginEmailInput').value);
+}
+
+function clearRememberedStudentEmails() {
+  saveRememberedStudentEmails([]);
+  renderRememberedStudentEmails(document.getElementById('loginEmailInput').value);
+}
+
+function renderRememberedStudentEmails(filter = '') {
+  const wrapper = document.getElementById('rememberedEmailSuggestions');
+  const list = document.getElementById('rememberedEmailList');
+  const emailInput = document.getElementById('loginEmailInput');
+  if (!wrapper || !list || !emailInput) return;
+
+  const query = filter.trim().toLowerCase();
+  const emails = getRememberedStudentEmails().filter((email) => email.startsWith(query));
+  list.replaceChildren();
+  wrapper.classList.toggle('hidden', emails.length === 0);
+
+  emails.forEach((email) => {
+    const row = document.createElement('div');
+    row.className = 'remembered-email-option';
+
+    const selectButton = document.createElement('button');
+    selectButton.type = 'button';
+    selectButton.className = 'remembered-email-select';
+    selectButton.textContent = email;
+    selectButton.setAttribute('aria-label', `Use ${email}`);
+    selectButton.addEventListener('click', () => {
+      emailInput.value = email;
+      wrapper.classList.add('hidden');
+      document.getElementById('loginPasswordInput').focus();
+    });
+
+    const removeButton = document.createElement('button');
+    removeButton.type = 'button';
+    removeButton.className = 'remembered-email-remove';
+    removeButton.textContent = '×';
+    removeButton.setAttribute('aria-label', `Forget ${email}`);
+    removeButton.title = `Forget ${email}`;
+    removeButton.addEventListener('click', () => forgetRememberedStudentEmail(email));
+
+    row.append(selectButton, removeButton);
+    list.append(row);
+  });
 }
 
 function getAllDepartments() {
@@ -1401,6 +1486,7 @@ async function submitRegister() {
       return;
     }
     statusEl.textContent = '';
+    rememberStudentEmail(payload.email);
     enterPortalAs(data.user);
   } catch (error) {
     statusEl.className = 'status-msg error';
@@ -1431,6 +1517,7 @@ async function loginWithEmailAndPassword() {
       return;
     }
     statusEl.textContent = '';
+    rememberStudentEmail(payload.email);
     enterPortalAs(data.user);
   } catch (error) {
     statusEl.className = 'status-msg error';
@@ -1625,5 +1712,11 @@ async function uploadRepPdf() {
 
 document.addEventListener('DOMContentLoaded', () => {
   populateDropdowns();
+  document.getElementById('loginEmailInput').addEventListener('input', (event) => {
+    renderRememberedStudentEmails(event.target.value);
+  });
+  document.getElementById('loginEmailInput').addEventListener('focus', (event) => {
+    renderRememberedStudentEmails(event.target.value);
+  });
   void restoreStudentSession();
 });
