@@ -40,6 +40,7 @@
     }
 
     .rep-link-btn {
+      display: inline-block;
       background: rgba(255, 255, 255, 0.15);
       color: #fff;
       border: 1px solid var(--accent-gold);
@@ -48,7 +49,10 @@
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      text-decoration: none;
     }
+    .rep-link-btn:hover { background: rgba(255, 255, 255, 0.25); }
+    .top-bar-actions { display: flex; align-items: center; gap: 8px; }
 
     .portal-header {
       background-color: #fff;
@@ -249,7 +253,10 @@
 <body>
   <div class="top-bar">
     <span>Al-Qalam PDF &amp; Materials Hub</span>
-    <button type="button" class="rep-link-btn" onclick="showCard('repUploadCard')">Class Rep PDF Upload</button>
+    <div class="top-bar-actions">
+      <button type="button" class="rep-link-btn" onclick="showCard('repUploadCard')">Class Rep PDF Upload</button>
+      <a class="rep-link-btn" href="/admin.html">Admin Console</a>
+    </div>
   </div>
 
   <header class="portal-header">
