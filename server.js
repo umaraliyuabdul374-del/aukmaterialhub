@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { promisify } = require('util');
 const cors = require('cors');
 const nodemailer = require('nodemailer');
-const { GetObjectCommand, PutObjectCommand, S3Client } = require('@aws-sdk/client-s3');
+const { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } = require('@aws-sdk/client-s3');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -23,10 +23,17 @@ const repInvitesFile = path.join(dataDir, 'rep-invites.json');
 const repSessionsFile = path.join(dataDir, 'rep-sessions.json');
 const studentSessionsFile = path.join(dataDir, 'student-sessions.json');
 const adminSessionsFile = path.join(dataDir, 'admin-sessions.json');
+const teacherAccountsFile = path.join(dataDir, 'teachers.json');
+const teacherSessionsFile = path.join(dataDir, 'teacher-sessions.json');
+const teacherInvitesFile = path.join(dataDir, 'teacher-invites.json');
+const teacherPortalFile = path.join(dataDir, 'teacher-portal.json');
+const teacherFilesDir = path.join(dataDir, 'teacher-files');
 const REP_INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 const REP_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const STUDENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const TEACHER_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const MATERIAL_TYPES = new Set(['Lecture notes', 'Past questions', 'Assignments', 'Slides', 'Other']);
 const r2Settings = {
   endpoint: process.env.AWS_ENDPOINT_URL,
   bucket: process.env.AWS_BUCKET_NAME,
@@ -45,7 +52,7 @@ const configuredR2Client = r2Configured
     })
   : null;
 
-[publicDir, uploadsDir, dataDir].forEach((dir) => fs.mkdirSync(dir, { recursive: true }));
+[publicDir, uploadsDir, dataDir, teacherFilesDir].forEach((dir) => fs.mkdirSync(dir, { recursive: true }));
 
 if (Object.values(r2Settings).some(Boolean) && !r2Configured) {
   console.error('Cloudflare R2 configuration is incomplete. PDF uploads will use local storage until all AWS_* R2 settings are configured.');
@@ -182,6 +189,28 @@ function clearStudentSessionCookie(res) {
   res.setHeader('Set-Cookie', attributes.join('; '));
 }
 
+function sendTeacherSessionCookie(res, token) {
+  const attributes = [
+    `teacher_session=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Strict',
+    `Max-Age=${Math.floor(TEACHER_SESSION_TTL_MS / 1000)}`
+  ];
+  if (process.env.NODE_ENV === 'production' || process.env.APP_BASE_URL?.startsWith('https://')) {
+    attributes.push('Secure');
+  }
+  res.setHeader('Set-Cookie', attributes.join('; '));
+}
+
+function clearTeacherSessionCookie(res) {
+  const attributes = ['teacher_session=', 'Path=/', 'HttpOnly', 'SameSite=Strict', 'Max-Age=0'];
+  if (process.env.NODE_ENV === 'production' || process.env.APP_BASE_URL?.startsWith('https://')) {
+    attributes.push('Secure');
+  }
+  res.setHeader('Set-Cookie', attributes.join('; '));
+}
+
 function getRepSessionToken(req) {
   const cookie = (req.headers.cookie || '').split(';')
     .map((part) => part.trim())
@@ -196,6 +225,14 @@ function getStudentSessionToken(req) {
     .find((part) => part.startsWith('student_session='));
   if (!cookie) return '';
   return cookie.slice('student_session='.length);
+}
+
+function getTeacherSessionToken(req) {
+  const cookie = (req.headers.cookie || '').split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('teacher_session='));
+  if (!cookie) return '';
+  return cookie.slice('teacher_session='.length);
 }
 
 function sendAdminSessionCookie(res, token) {
@@ -270,6 +307,25 @@ function requireStudentSession(req, res, next) {
   next();
 }
 
+function requireTeacherSession(req, res, next) {
+  const token = getTeacherSessionToken(req);
+  const tokenHash = token ? hashInviteToken(token) : '';
+  const sessions = readJson(teacherSessionsFile, []);
+  const session = sessions.find(
+    (item) => item.tokenHash === tokenHash && Date.parse(item.expiresAt) > Date.now()
+  );
+  const teachers = readJson(teacherAccountsFile, []);
+  const teacher = session && teachers.find((item) => item.id === session.teacherId && item.approved === true);
+
+  if (!teacher) {
+    return res.status(401).json({ error: 'Please sign in with an approved teacher account.' });
+  }
+
+  req.teacher = teacher;
+  req.teacherSessionHash = tokenHash;
+  next();
+}
+
 function requireAdminSession(req, res, next) {
   const token = getAdminSessionToken(req);
   const tokenHash = token ? hashInviteToken(token) : '';
@@ -295,6 +351,17 @@ function createAdminSession(email, res) {
   sessions.push({ tokenHash: hashInviteToken(token), email, expiresAt });
   writeJson(adminSessionsFile, sessions);
   sendAdminSessionCookie(res, token);
+}
+
+function createTeacherSession(teacherId, res) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + TEACHER_SESSION_TTL_MS).toISOString();
+  const sessions = readJson(teacherSessionsFile, []).filter(
+    (session) => Date.parse(session.expiresAt) > Date.now()
+  );
+  sessions.push({ tokenHash: hashInviteToken(token), teacherId, expiresAt });
+  writeJson(teacherSessionsFile, sessions);
+  sendTeacherSessionCookie(res, token);
 }
 
 app.post('/api/admin/login', asyncRoute(async (req, res) => {
@@ -469,6 +536,23 @@ async function sendRepInviteEmail(invite, token, { baseUrl, transport, from }) {
   });
 }
 
+async function sendTeacherInviteEmail(invite, token, { baseUrl, transport, from }) {
+  const inviteUrl = new URL('/teacher.html', baseUrl);
+  inviteUrl.hash = `token=${token}`;
+  const personalMessage = String(invite.message || '').trim();
+  const textMessage = personalMessage ? `${personalMessage}\n\n` : '';
+  const htmlMessage = personalMessage
+    ? `<p>${escapeHtml(personalMessage).replace(/\r?\n/g, '<br>')}</p>`
+    : '';
+  await transport.sendMail({
+    from,
+    to: invite.email,
+    subject: 'Your Al-Qalam teacher portal invitation',
+    text: `Hello ${invite.name},\n\n${textMessage}You have been invited to join the Al-Qalam Teacher / Lecturer Portal. Accept your invitation and set your password within 24 hours:\n${inviteUrl.href}\n\nIf you were not expecting this invitation, you can ignore this email.`,
+    html: `<p>Hello ${escapeHtml(invite.name)},</p>${htmlMessage}<p>You have been invited to join the Al-Qalam Teacher / Lecturer Portal.</p><p><a href="${inviteUrl.href}">Accept your teacher invitation</a>. This link expires in 24 hours.</p><p>If you were not expecting this invitation, you can ignore this email.</p>`
+  });
+}
+
 function createRepSession(repId, res) {
   const token = crypto.randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + REP_SESSION_TTL_MS).toISOString();
@@ -633,6 +717,133 @@ app.delete('/api/admin/rep-invites/:inviteId', requireAdminSession, (req, res) =
 
   writeJson(
     repInvitesFile,
+    invites.filter((invite) => invite.id !== req.params.inviteId)
+  );
+  res.status(204).end();
+});
+
+app.post('/api/admin/teacher-invites', requireAdminSession, asyncRoute(async (req, res) => {
+  const { email, name, message } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(name || '').trim();
+  if (message !== undefined && typeof message !== 'string') {
+    return res.status(400).json({ error: 'The personal message must be plain text.' });
+  }
+  const cleanMessage = typeof message === 'string' ? message.trim() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !cleanName) {
+    return res.status(400).json({ error: 'Enter a valid email address and teacher name.' });
+  }
+  if (cleanName.length > 120 || cleanMessage.length > 2000) {
+    return res.status(400).json({ error: 'The teacher name or personal message is too long.' });
+  }
+
+  const emailConfiguration = getRepInviteEmailConfiguration();
+  if (!emailConfiguration) {
+    return res.status(503).json({
+      error: 'Email invitations are not configured. Set APP_BASE_URL, GMAIL_USER, and GMAIL_APP_PASSWORD in .env.'
+    });
+  }
+
+  const teachers = readJson(teacherAccountsFile, []);
+  if (teachers.some((teacher) => teacher.email === cleanEmail)) {
+    return res.status(409).json({ error: 'An active teacher account already uses that email.' });
+  }
+  const now = Date.now();
+  const invites = readJson(teacherInvitesFile, []).filter(
+    (invite) => Date.parse(invite.expiresAt) > now
+  );
+  if (invites.some((invite) => invite.email === cleanEmail)) {
+    return res.status(409).json({ error: 'An unexpired teacher invitation already uses that email.' });
+  }
+
+  const token = crypto.randomBytes(32).toString('base64url');
+  const invite = {
+    id: crypto.randomUUID(),
+    email: cleanEmail,
+    name: cleanName,
+    message: cleanMessage,
+    tokenHash: hashInviteToken(token),
+    sentAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + REP_INVITE_TTL_MS).toISOString()
+  };
+  invites.push(invite);
+  writeJson(teacherInvitesFile, invites);
+
+  try {
+    await sendTeacherInviteEmail(invite, token, emailConfiguration);
+  } catch (error) {
+    writeJson(teacherInvitesFile, invites.filter((item) => item.id !== invite.id));
+    console.error('Teacher invitation email failed:', error.message);
+    return res.status(502).json({ error: 'Could not send the teacher invitation email. Check the Gmail SMTP settings.' });
+  }
+
+  res.status(201).json({ sent: true, expiresAt: invite.expiresAt });
+}));
+
+app.get('/api/admin/teacher-invites', requireAdminSession, (req, res) => {
+  const invitations = readJson(teacherInvitesFile, [])
+    .filter((invite) => Date.parse(invite.expiresAt) > Date.now())
+    .map(({ id, email, name, sentAt, expiresAt }) => ({
+      id,
+      email,
+      name,
+      sentAt: sentAt || null,
+      expiresAt
+    }))
+    .sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
+  res.json({ invitations });
+});
+
+app.post('/api/admin/teacher-invites/:inviteId/resend', requireAdminSession, asyncRoute(async (req, res) => {
+  const emailConfiguration = getRepInviteEmailConfiguration();
+  if (!emailConfiguration) {
+    return res.status(503).json({
+      error: 'Email invitations are not configured. Set APP_BASE_URL, GMAIL_USER, and GMAIL_APP_PASSWORD in .env.'
+    });
+  }
+
+  const invites = readJson(teacherInvitesFile, []);
+  const index = invites.findIndex((invite) => invite.id === req.params.inviteId);
+  if (index < 0 || Date.parse(invites[index].expiresAt) <= Date.now()) {
+    return res.status(404).json({ error: 'Pending teacher invitation not found.' });
+  }
+
+  const previousInvite = invites[index];
+  const token = crypto.randomBytes(32).toString('base64url');
+  const resentInvite = {
+    ...previousInvite,
+    tokenHash: hashInviteToken(token),
+    sentAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + REP_INVITE_TTL_MS).toISOString()
+  };
+  invites[index] = resentInvite;
+  writeJson(teacherInvitesFile, invites);
+
+  try {
+    await sendTeacherInviteEmail(resentInvite, token, emailConfiguration);
+  } catch (error) {
+    const currentInvites = readJson(teacherInvitesFile, []);
+    const currentIndex = currentInvites.findIndex(
+      (invite) => invite.id === resentInvite.id && invite.tokenHash === resentInvite.tokenHash
+    );
+    if (currentIndex >= 0) {
+      currentInvites[currentIndex] = previousInvite;
+      writeJson(teacherInvitesFile, currentInvites);
+    }
+    console.error('Teacher invitation email failed:', error.message);
+    return res.status(502).json({ error: 'Could not resend the teacher invitation email. Check the Gmail SMTP settings.' });
+  }
+
+  res.json({ sent: true, expiresAt: resentInvite.expiresAt });
+}));
+
+app.delete('/api/admin/teacher-invites/:inviteId', requireAdminSession, (req, res) => {
+  const invites = readJson(teacherInvitesFile, []);
+  if (!invites.some((invite) => invite.id === req.params.inviteId)) {
+    return res.status(404).json({ error: 'Teacher invitation not found.' });
+  }
+  writeJson(
+    teacherInvitesFile,
     invites.filter((invite) => invite.id !== req.params.inviteId)
   );
   res.status(204).end();
@@ -811,6 +1022,135 @@ app.post('/api/auth/logout', (req, res) => {
   res.status(204).end();
 });
 
+// ---------- Teacher Authentication ----------
+function publicTeacher(teacher) {
+  return {
+    id: teacher.id,
+    email: teacher.email,
+    fullName: teacher.fullName,
+    role: 'teacher'
+  };
+}
+
+app.post('/api/teacher/invites/accept', asyncRoute(async (req, res) => {
+  const { token, password } = req.body || {};
+  if (typeof token !== 'string' || typeof password !== 'string') {
+    return res.status(400).json({ error: 'Invitation link and password are required.' });
+  }
+  if (password.length < 12) {
+    return res.status(400).json({ error: 'Choose a password with at least 12 characters.' });
+  }
+
+  const invitations = readJson(teacherInvitesFile, []);
+  const invitation = invitations.find((item) => item.tokenHash === hashInviteToken(token));
+  if (!invitation || Date.parse(invitation.expiresAt) <= Date.now()) {
+    return res.status(400).json({ error: 'This teacher invitation is invalid, expired, or already used.' });
+  }
+
+  const teachers = readJson(teacherAccountsFile, []);
+  if (teachers.some((teacher) => teacher.email === invitation.email)) {
+    return res.status(409).json({ error: 'A teacher account already uses this email.' });
+  }
+
+  const teacher = {
+    id: crypto.randomUUID(),
+    email: invitation.email,
+    fullName: invitation.name,
+    passwordHash: await hashStudentPassword(password),
+    approved: true,
+    createdAt: new Date().toISOString(),
+    invitedBy: 'admin'
+  };
+  teachers.push(teacher);
+  writeJson(teacherAccountsFile, teachers);
+  writeJson(teacherInvitesFile, invitations.filter((item) => item.id !== invitation.id));
+  createTeacherSession(teacher.id, res);
+  res.status(201).json({ teacher: publicTeacher(teacher) });
+}));
+
+app.post('/api/teacher/register', asyncRoute(async (req, res) => {
+  const expectedCode = String(process.env.TEACHER_INVITE_CODE || '');
+  if (!expectedCode) {
+    return res.status(503).json({ error: 'Teacher registration is not configured. Ask the administrator to set TEACHER_INVITE_CODE.' });
+  }
+
+  const { email, fullName, password, inviteCode } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(fullName || '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !cleanName || typeof password !== 'string') {
+    return res.status(400).json({ error: 'A valid email, full name, and password are required.' });
+  }
+  if (password.length < 12) {
+    return res.status(400).json({ error: 'Teacher passwords must be at least 12 characters long.' });
+  }
+
+  const providedCode = Buffer.from(String(inviteCode || ''));
+  const configuredCode = Buffer.from(expectedCode);
+  if (providedCode.length !== configuredCode.length || !crypto.timingSafeEqual(providedCode, configuredCode)) {
+    return res.status(403).json({ error: 'The teacher invitation code is invalid.' });
+  }
+
+  const teachers = readJson(teacherAccountsFile, []);
+  if (teachers.some((item) => item.email === cleanEmail)) {
+    return res.status(409).json({ error: 'A teacher account with this email already exists.' });
+  }
+
+  const teacher = {
+    id: crypto.randomUUID(),
+    email: cleanEmail,
+    fullName: cleanName,
+    passwordHash: await hashStudentPassword(password),
+    approved: true,
+    createdAt: new Date().toISOString()
+  };
+  teachers.push(teacher);
+  writeJson(teacherAccountsFile, teachers);
+  createTeacherSession(teacher.id, res);
+  res.status(201).json({ teacher: publicTeacher(teacher) });
+}));
+
+app.post('/api/teacher/login', asyncRoute(async (req, res) => {
+  const email = String((req.body || {}).email || '').trim().toLowerCase();
+  const password = (req.body || {}).password;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string') {
+    return res.status(400).json({ error: 'A valid email and password are required.' });
+  }
+
+  const teachers = readJson(teacherAccountsFile, []);
+  const teacher = teachers.find((item) => item.email === email && item.approved === true);
+  const passwordCheck = teacher
+    ? await verifyStudentPassword(password, teacher.passwordHash)
+    : { valid: false, needsUpgrade: false };
+  if (!teacher || !passwordCheck.valid) {
+    return res.status(401).json({ error: 'Invalid teacher email or password, or this account is not approved.' });
+  }
+
+  if (passwordCheck.needsUpgrade) {
+    teacher.passwordHash = await hashStudentPassword(password);
+    writeJson(teacherAccountsFile, teachers);
+  }
+  createTeacherSession(teacher.id, res);
+  res.json({ teacher: publicTeacher(teacher) });
+}));
+
+app.get('/api/teacher/session', requireTeacherSession, (req, res) => {
+  res.json({ teacher: publicTeacher(req.teacher) });
+});
+
+app.post('/api/teacher/logout', (req, res) => {
+  const token = getTeacherSessionToken(req);
+  if (token) {
+    const tokenHash = hashInviteToken(token);
+    const sessions = readJson(teacherSessionsFile, []);
+    writeJson(
+      teacherSessionsFile,
+      sessions.filter((session) => session.tokenHash !== tokenHash)
+    );
+  }
+  clearTeacherSessionCookie(res);
+  res.status(204).end();
+});
+
 // ---------- Class Rep PDF Upload ----------
 function safeUploadName(filename) {
   return path
@@ -835,8 +1175,193 @@ const upload = multer({
   limits: { fileSize: 20 * 1024 * 1024 } // 20MB max
 });
 
+const teacherPdfStorage = r2Configured
+  ? multer.memoryStorage()
+  : multer.diskStorage({
+      destination: (_, __, cb) => cb(null, teacherFilesDir),
+      filename: (_, file, cb) => {
+        cb(null, `${Date.now()}-${crypto.randomUUID()}-${safeUploadName(file.originalname)}`);
+      }
+    });
+const teacherPdfUpload = multer({
+  storage: teacherPdfStorage,
+  fileFilter: (_, file, cb) => {
+    const isPdf = file.mimetype === 'application/pdf' || /\.pdf$/i.test(file.originalname);
+    cb(isPdf ? null : new Error('Only PDF files are allowed.'), isPdf);
+  },
+  limits: { fileSize: 20 * 1024 * 1024 }
+});
+
+function receiveTeacherPdf(req, res, next) {
+  teacherPdfUpload.single('pdfFile')(req, res, (error) => {
+    if (!error) return next();
+    const status = error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    return res.status(status).json({ error: error.message || 'Could not receive the PDF file.' });
+  });
+}
+
+function readTeacherPortal() {
+  return readJson(teacherPortalFile, {
+    materials: [],
+    assignments: [],
+    tests: [],
+    attempts: [],
+    submissions: []
+  });
+}
+
+function writeTeacherPortal(data) {
+  writeJson(teacherPortalFile, data);
+}
+
+function removeTeacherTempFile(file) {
+  if (!file || !file.path) return;
+  fs.unlink(file.path, (error) => {
+    if (error && error.code !== 'ENOENT') {
+      console.error('Could not remove temporary teacher PDF:', error.message);
+    }
+  });
+}
+
+async function storeTeacherPdf(file, recordId) {
+  const r2Client = getR2Client();
+  if (!r2Client) {
+    return { fileName: file.filename, storageProvider: 'local' };
+  }
+
+  const fileName = `teacher-files/${recordId}/${safeUploadName(file.originalname)}`;
+  try {
+    await r2Client.send(new PutObjectCommand({
+      Bucket: getR2BucketName(),
+      Key: fileName,
+      Body: file.buffer,
+      ContentLength: file.size,
+      ContentType: 'application/pdf'
+    }));
+  } catch (error) {
+    console.error('Cloudflare R2 teacher PDF upload failed:', error.message);
+    removeTeacherTempFile(file);
+    return null;
+  }
+
+  return { fileName, storageProvider: 'r2' };
+}
+
+function publicTeacherMaterial(material, role = 'student') {
+  return {
+    id: material.id,
+    title: material.title,
+    courseCode: material.courseCode,
+    sizeBytes: material.sizeBytes,
+    uploadedAt: material.uploadedAt,
+    fileUrl: role === 'teacher'
+      ? `/api/teacher/course-materials/${material.id}/file`
+      : `/api/student/course-materials/${material.id}/file`
+  };
+}
+
+function publicAssignment(assignment) {
+  return {
+    id: assignment.id,
+    title: assignment.title,
+    courseCode: assignment.courseCode,
+    instructions: assignment.instructions,
+    deadline: assignment.deadline,
+    maxMarks: assignment.maxMarks,
+    createdAt: assignment.createdAt
+  };
+}
+
+function publicTest(test) {
+  return {
+    id: test.id,
+    title: test.title,
+    courseCode: test.courseCode,
+    durationMinutes: test.durationMinutes,
+    questionCount: test.questions.length,
+    createdAt: test.createdAt
+  };
+}
+
+function publicTestQuestions(test) {
+  return {
+    ...publicTest(test),
+    questions: test.questions.map(({ prompt, options }) => ({ prompt, options }))
+  };
+}
+
+function publicSubmission(submission, assignment, student) {
+  return {
+    id: submission.id,
+    assignmentId: assignment.id,
+    assignmentTitle: assignment.title,
+    courseCode: assignment.courseCode,
+    maxMarks: assignment.maxMarks,
+    studentFullName: student.fullName,
+    studentRegNumber: student.regNumber,
+    submittedAt: submission.submittedAt,
+    late: submission.late,
+    grade: submission.grade,
+    feedback: submission.feedback,
+    gradedAt: submission.gradedAt,
+    fileUrl: `/api/teacher/submissions/${submission.id}/file`
+  };
+}
+
+async function streamTeacherPdf(fileRecord, res) {
+  const downloadName = safeUploadName(path.basename(fileRecord.fileName));
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `inline; filename="${downloadName}"`,
+    'X-Content-Type-Options': 'nosniff'
+  });
+
+  if (fileRecord.storageProvider === 'local') {
+    const filePath = path.join(teacherFilesDir, path.basename(fileRecord.fileName));
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'PDF file is no longer available.' });
+    }
+    return fs.createReadStream(filePath)
+      .on('error', (error) => {
+        console.error('Teacher PDF stream failed:', error.message);
+        if (!res.headersSent) res.status(500).json({ error: 'Could not read the PDF file.' });
+        else res.destroy(error);
+      })
+      .pipe(res);
+  }
+
+  const r2Client = getR2Client();
+  if (!r2Client) {
+    return res.status(503).json({ error: 'Cloudflare R2 is not configured on this server.' });
+  }
+
+  let object;
+  try {
+    object = await r2Client.send(new GetObjectCommand({
+      Bucket: getR2BucketName(),
+      Key: fileRecord.fileName
+    }));
+  } catch (error) {
+    console.error('Cloudflare R2 teacher PDF retrieval failed:', error.message);
+    return res.status(502).json({ error: 'Could not retrieve the PDF from Cloudflare R2.' });
+  }
+  if (!object.Body || typeof object.Body.pipe !== 'function') {
+    return res.status(502).json({ error: 'Cloudflare R2 returned an unreadable PDF stream.' });
+  }
+  if (Number.isFinite(object.ContentLength)) {
+    res.set('Content-Length', String(object.ContentLength));
+  }
+  object.Body.on('error', (error) => {
+    console.error('Cloudflare R2 teacher PDF stream failed:', error.message);
+    if (!res.headersSent) res.status(502).json({ error: 'Could not stream the PDF from Cloudflare R2.' });
+    else res.destroy(error);
+  });
+  return object.Body.pipe(res);
+}
+
 app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), asyncRoute(async (req, res) => {
   const { courseCode, title } = req.body || {};
+  const materialType = String((req.body || {}).materialType || 'Other').trim();
 
   if (!req.file) {
     return res.status(400).json({ error: 'Please attach a PDF file.' });
@@ -845,6 +1370,11 @@ app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), asyncRo
   if (!courseCode) {
     if (req.file.path) fs.unlink(req.file.path, () => {});
     return res.status(400).json({ error: 'Course is required.' });
+  }
+
+  if (!MATERIAL_TYPES.has(materialType)) {
+    if (req.file.path) fs.unlink(req.file.path, () => {});
+    return res.status(400).json({ error: 'Please select a valid material type.' });
   }
 
   const recordId = crypto.randomUUID();
@@ -879,6 +1409,8 @@ app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), asyncRo
     department: req.rep.department,
     level: req.rep.level,
     courseCode: String(courseCode).trim(),
+    materialType,
+    sizeBytes: req.file.size,
     uploadedAt: new Date().toISOString()
   };
 
@@ -886,6 +1418,41 @@ app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), asyncRo
   writeJson(materialsFile, materials);
 
   res.status(201).json({ success: true, material: record });
+}));
+
+app.head('/api/materials/:materialId/file', asyncRoute(async (req, res) => {
+ const material = readJson(materialsFile, []).find(
+   (item) => item.id === req.params.materialId && item.storageProvider === 'r2'
+ );
+ if (!material) {
+   return res.status(404).end();
+ }
+
+ const r2Client = getR2Client();
+ if (!r2Client) {
+   return res.status(503).end();
+ }
+
+ let metadata;
+ try {
+   metadata = await r2Client.send(new HeadObjectCommand({
+     Bucket: getR2BucketName(),
+     Key: material.fileName
+   }));
+ } catch (error) {
+   console.error('Cloudflare R2 PDF metadata retrieval failed:', error.message);
+   return res.status(502).end();
+ }
+
+ if (!Number.isFinite(metadata.ContentLength)) {
+   return res.status(502).end();
+ }
+ res.set({
+   'Content-Type': 'application/pdf',
+   'Content-Length': String(metadata.ContentLength),
+   'X-Content-Type-Options': 'nosniff'
+ });
+ return res.status(200).end();
 }));
 
 app.get('/api/materials/:materialId/file', asyncRoute(async (req, res) => {
@@ -919,7 +1486,8 @@ app.get('/api/materials/:materialId/file', asyncRoute(async (req, res) => {
   const downloadName = safeUploadName(path.basename(material.fileName));
   res.set({
     'Content-Type': 'application/pdf',
-    'Content-Disposition': `inline; filename="${downloadName}"`,
+    'Content-Disposition': `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${downloadName}"`,
+    ...(Number.isFinite(object.ContentLength) ? { 'Content-Length': String(object.ContentLength) } : {}),
     'X-Content-Type-Options': 'nosniff'
   });
   object.Body.on('error', (error) => {
@@ -946,6 +1514,445 @@ app.get('/api/materials', (req, res) => {
 
   res.json({ materials: filtered });
 });
+
+app.post('/api/teacher/materials', requireTeacherSession, receiveTeacherPdf, asyncRoute(async (req, res) => {
+  const title = String((req.body || {}).title || '').trim();
+  const courseCode = String((req.body || {}).courseCode || '').trim();
+  if (!req.file || !title || !courseCode) {
+    removeTeacherTempFile(req.file);
+    return res.status(400).json({ error: 'Course, title, and a PDF file are required.' });
+  }
+  if (title.length > 160 || courseCode.length > 80) {
+    removeTeacherTempFile(req.file);
+    return res.status(400).json({ error: 'Course and title are too long.' });
+  }
+
+  const id = crypto.randomUUID();
+  const storedFile = await storeTeacherPdf(req.file, id);
+  if (!storedFile) {
+    return res.status(502).json({ error: 'Could not store the course PDF in Cloudflare R2.' });
+  }
+  const portal = readTeacherPortal();
+  const material = {
+    id,
+    teacherId: req.teacher.id,
+    title,
+    courseCode,
+    ...storedFile,
+    sizeBytes: req.file.size,
+    uploadedAt: new Date().toISOString()
+  };
+  portal.materials.push(material);
+  writeTeacherPortal(portal);
+  res.status(201).json({ material: publicTeacherMaterial(material, 'teacher') });
+}));
+
+app.post('/api/teacher/assignments', requireTeacherSession, (req, res) => {
+  const { title, courseCode, instructions, deadline, maxMarks } = req.body || {};
+  const cleanTitle = String(title || '').trim();
+  const cleanCourseCode = String(courseCode || '').trim();
+  const deadlineTime = Date.parse(deadline);
+  const marks = maxMarks === undefined || maxMarks === '' ? 100 : Number(maxMarks);
+  if (!cleanTitle || !cleanCourseCode || !Number.isFinite(deadlineTime)) {
+    return res.status(400).json({ error: 'Assignment title, course, and a valid deadline are required.' });
+  }
+  if (!Number.isFinite(marks) || marks <= 0 || marks > 10000) {
+    return res.status(400).json({ error: 'Maximum marks must be greater than 0 and no more than 10000.' });
+  }
+  if (cleanTitle.length > 160 || cleanCourseCode.length > 80 || String(instructions || '').length > 5000) {
+    return res.status(400).json({ error: 'Assignment details exceed the allowed length.' });
+  }
+
+  const portal = readTeacherPortal();
+  const assignment = {
+    id: crypto.randomUUID(),
+    teacherId: req.teacher.id,
+    title: cleanTitle,
+    courseCode: cleanCourseCode,
+    instructions: String(instructions || '').trim(),
+    deadline: new Date(deadlineTime).toISOString(),
+    maxMarks: marks,
+    createdAt: new Date().toISOString()
+  };
+  portal.assignments.push(assignment);
+  writeTeacherPortal(portal);
+  res.status(201).json({ assignment: publicAssignment(assignment) });
+});
+
+app.post('/api/teacher/tests', requireTeacherSession, (req, res) => {
+  const { title, courseCode, durationMinutes, questions } = req.body || {};
+  const cleanTitle = String(title || '').trim();
+  const cleanCourseCode = String(courseCode || '').trim();
+  const duration = Number(durationMinutes);
+  if (!cleanTitle || !cleanCourseCode || !Number.isInteger(duration) || duration < 1 || duration > 240) {
+    return res.status(400).json({ error: 'Test title, course, and a duration between 1 and 240 minutes are required.' });
+  }
+  if (!Array.isArray(questions) || questions.length < 1 || questions.length > 100) {
+    return res.status(400).json({ error: 'Add between 1 and 100 multiple-choice questions.' });
+  }
+
+  const normalizedQuestions = [];
+  for (const [index, question] of questions.entries()) {
+    const prompt = String(question && question.prompt || '').trim();
+    const options = Array.isArray(question && question.options)
+      ? question.options.map((option) => String(option || '').trim())
+      : [];
+    const correctIndex = Number(question && question.correctIndex);
+    if (
+      !prompt ||
+      prompt.length > 1000 ||
+      options.length !== 4 ||
+      options.some((option) => !option || option.length > 500) ||
+      !Number.isInteger(correctIndex) ||
+      correctIndex < 0 ||
+      correctIndex > 3
+    ) {
+      return res.status(400).json({ error: `Question ${index + 1} needs a prompt, four answer choices, and one correct answer.` });
+    }
+    normalizedQuestions.push({ prompt, options, correctIndex });
+  }
+  if (cleanTitle.length > 160 || cleanCourseCode.length > 80) {
+    return res.status(400).json({ error: 'Test title or course code is too long.' });
+  }
+
+  const portal = readTeacherPortal();
+  const test = {
+    id: crypto.randomUUID(),
+    teacherId: req.teacher.id,
+    title: cleanTitle,
+    courseCode: cleanCourseCode,
+    durationMinutes: duration,
+    questions: normalizedQuestions,
+    createdAt: new Date().toISOString()
+  };
+  portal.tests.push(test);
+  writeTeacherPortal(portal);
+  res.status(201).json({ test: publicTest(test) });
+});
+
+app.get('/api/teacher/dashboard', requireTeacherSession, (req, res) => {
+  const portal = readTeacherPortal();
+  const assignments = portal.assignments.filter((item) => item.teacherId === req.teacher.id);
+  const tests = portal.tests.filter((item) => item.teacherId === req.teacher.id);
+  const students = readJson(usersFile, []);
+  const submissions = portal.submissions
+    .map((submission) => {
+      const assignment = assignments.find((item) => item.id === submission.assignmentId);
+      const student = students.find((item) => item.id === submission.studentId);
+      return assignment && student ? publicSubmission(submission, assignment, student) : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
+  const testIds = new Set(tests.map((item) => item.id));
+  const testAttempts = portal.attempts
+    .filter((attempt) => testIds.has(attempt.testId))
+    .map((attempt) => {
+      const test = tests.find((item) => item.id === attempt.testId);
+      const student = students.find((item) => item.id === attempt.studentId);
+      if (!test || !student) return null;
+      return {
+        id: attempt.id,
+        testId: test.id,
+        testTitle: test.title,
+        courseCode: test.courseCode,
+        studentFullName: student.fullName,
+        studentRegNumber: student.regNumber,
+        status: attempt.status,
+        score: attempt.score ?? null,
+        questionCount: attempt.questionCount ?? test.questions.length,
+        startedAt: attempt.startedAt,
+        submittedAt: attempt.submittedAt || null
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+
+  res.json({
+    materials: portal.materials
+      .filter((item) => item.teacherId === req.teacher.id)
+      .map((item) => publicTeacherMaterial(item, 'teacher')),
+    assignments: assignments.map((assignment) => ({
+      ...publicAssignment(assignment),
+      submissionCount: submissions.filter((submission) => submission.assignmentId === assignment.id).length
+    })),
+    tests: tests.map(publicTest),
+    submissions,
+    testAttempts
+  });
+});
+
+app.get('/api/student/work', requireStudentSession, (req, res) => {
+  const portal = readTeacherPortal();
+  const attempts = portal.attempts
+    .filter((attempt) => attempt.studentId === req.student.id)
+    .map(({ id, testId, status, score, questionCount, startedAt, expiresAt, submittedAt }) => ({
+      id,
+      testId,
+      status,
+      score,
+      questionCount,
+      startedAt,
+      expiresAt,
+      submittedAt
+    }));
+  const submissions = portal.submissions
+    .filter((submission) => submission.studentId === req.student.id)
+    .map((submission) => ({
+      id: submission.id,
+      assignmentId: submission.assignmentId,
+      submittedAt: submission.submittedAt,
+      late: submission.late,
+      grade: submission.grade,
+      feedback: submission.feedback,
+      gradedAt: submission.gradedAt
+    }));
+  res.json({
+    materials: portal.materials.map((item) => publicTeacherMaterial(item, 'student')),
+    assignments: portal.assignments.map(publicAssignment),
+    tests: portal.tests.map(publicTest),
+    attempts,
+    submissions
+  });
+});
+
+app.post('/api/student/assignments/:assignmentId/submissions', requireStudentSession, receiveTeacherPdf, asyncRoute(async (req, res) => {
+  const portal = readTeacherPortal();
+  const assignment = portal.assignments.find((item) => item.id === req.params.assignmentId);
+  if (!assignment) {
+    removeTeacherTempFile(req.file);
+    return res.status(404).json({ error: 'Assignment not found.' });
+  }
+  if (!req.file) {
+    return res.status(400).json({ error: 'Attach a PDF file to submit this assignment.' });
+  }
+  if (portal.submissions.some((item) => item.assignmentId === assignment.id && item.studentId === req.student.id)) {
+    removeTeacherTempFile(req.file);
+    return res.status(409).json({ error: 'You have already submitted this assignment.' });
+  }
+
+  const id = crypto.randomUUID();
+  const storedFile = await storeTeacherPdf(req.file, id);
+  if (!storedFile) {
+    return res.status(502).json({ error: 'Could not store your submission in Cloudflare R2.' });
+  }
+  const submittedAt = new Date();
+  const submission = {
+    id,
+    assignmentId: assignment.id,
+    studentId: req.student.id,
+    ...storedFile,
+    originalName: safeUploadName(req.file.originalname),
+    sizeBytes: req.file.size,
+    submittedAt: submittedAt.toISOString(),
+    late: submittedAt.getTime() > Date.parse(assignment.deadline),
+    grade: null,
+    feedback: '',
+    gradedAt: null
+  };
+  portal.submissions.push(submission);
+  writeTeacherPortal(portal);
+  res.status(201).json({
+    submission: {
+      id: submission.id,
+      assignmentId: submission.assignmentId,
+      submittedAt: submission.submittedAt,
+      late: submission.late,
+      grade: submission.grade,
+      feedback: submission.feedback,
+      gradedAt: submission.gradedAt
+    }
+  });
+}));
+
+app.post('/api/student/tests/:testId/start', requireStudentSession, (req, res) => {
+  const portal = readTeacherPortal();
+  const test = portal.tests.find((item) => item.id === req.params.testId);
+  if (!test) return res.status(404).json({ error: 'Test not found.' });
+
+  let attempt = portal.attempts.find(
+    (item) => item.testId === test.id && item.studentId === req.student.id
+  );
+  if (attempt) {
+    if (attempt.status !== 'in-progress') {
+      return res.status(409).json({ error: 'You have already completed this test.' });
+    }
+    if (Date.parse(attempt.expiresAt) <= Date.now()) {
+      attempt.status = 'timed-out';
+      attempt.score = 0;
+      attempt.questionCount = test.questions.length;
+      attempt.submittedAt = new Date().toISOString();
+      writeTeacherPortal(portal);
+      return res.status(410).json({ error: 'Your test time has expired.' });
+    }
+  } else {
+    const startedAt = new Date();
+    attempt = {
+      id: crypto.randomUUID(),
+      testId: test.id,
+      studentId: req.student.id,
+      status: 'in-progress',
+      startedAt: startedAt.toISOString(),
+      expiresAt: new Date(startedAt.getTime() + test.durationMinutes * 60 * 1000).toISOString()
+    };
+    portal.attempts.push(attempt);
+    writeTeacherPortal(portal);
+  }
+
+  res.json({
+    attempt: {
+      id: attempt.id,
+      startedAt: attempt.startedAt,
+      expiresAt: attempt.expiresAt
+    },
+    test: publicTestQuestions(test)
+  });
+});
+
+app.post('/api/student/tests/:testId/submit', requireStudentSession, (req, res) => {
+  const portal = readTeacherPortal();
+  const test = portal.tests.find((item) => item.id === req.params.testId);
+  const attempt = portal.attempts.find(
+    (item) => item.testId === req.params.testId && item.studentId === req.student.id
+  );
+  if (!test || !attempt) return res.status(404).json({ error: 'Test attempt not found.' });
+  if (attempt.status !== 'in-progress') {
+    return res.status(409).json({ error: 'This test attempt has already ended.' });
+  }
+  if (Date.parse(attempt.expiresAt) <= Date.now()) {
+    attempt.status = 'timed-out';
+    attempt.score = 0;
+    attempt.questionCount = test.questions.length;
+    attempt.submittedAt = new Date().toISOString();
+    writeTeacherPortal(portal);
+    return res.status(410).json({ error: 'Your test time has expired. No answers were accepted.' });
+  }
+
+  const answers = (req.body || {}).answers;
+  if (
+    !Array.isArray(answers) ||
+    answers.length !== test.questions.length ||
+    answers.some((answer, index) =>
+      answer !== null &&
+      (!Number.isInteger(answer) || answer < 0 || answer >= test.questions[index].options.length)
+    )
+  ) {
+    return res.status(400).json({ error: 'Submit one valid answer or a blank answer for each question.' });
+  }
+  const score = test.questions.reduce(
+    (total, question, index) => total + (answers[index] === question.correctIndex ? 1 : 0),
+    0
+  );
+  attempt.answers = answers;
+  attempt.score = score;
+  attempt.questionCount = test.questions.length;
+  attempt.status = 'submitted';
+  attempt.submittedAt = new Date().toISOString();
+  writeTeacherPortal(portal);
+  res.json({
+    attempt: {
+      id: attempt.id,
+      status: attempt.status,
+      score,
+      questionCount: test.questions.length,
+      submittedAt: attempt.submittedAt
+    }
+  });
+});
+
+app.post('/api/teacher/submissions/:submissionId/grade', requireTeacherSession, (req, res) => {
+  const portal = readTeacherPortal();
+  const submission = portal.submissions.find((item) => item.id === req.params.submissionId);
+  const assignment = submission && portal.assignments.find(
+    (item) => item.id === submission.assignmentId && item.teacherId === req.teacher.id
+  );
+  if (!submission || !assignment) return res.status(404).json({ error: 'Submission not found.' });
+
+  const grade = Number((req.body || {}).grade);
+  const feedback = String((req.body || {}).feedback || '').trim();
+  if (!Number.isFinite(grade) || grade < 0 || grade > assignment.maxMarks) {
+    return res.status(400).json({ error: `Enter a mark from 0 to ${assignment.maxMarks}.` });
+  }
+  if (feedback.length > 5000) {
+    return res.status(400).json({ error: 'Feedback must be 5000 characters or fewer.' });
+  }
+  submission.grade = grade;
+  submission.feedback = feedback;
+  submission.gradedAt = new Date().toISOString();
+  writeTeacherPortal(portal);
+  res.json({ success: true, submissionId: submission.id, grade, feedback, gradedAt: submission.gradedAt });
+});
+
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^\s*[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+app.get('/api/teacher/assignments/:assignmentId/grades.csv', requireTeacherSession, (req, res) => {
+  const portal = readTeacherPortal();
+  const assignment = portal.assignments.find(
+    (item) => item.id === req.params.assignmentId && item.teacherId === req.teacher.id
+  );
+  if (!assignment) return res.status(404).json({ error: 'Assignment not found.' });
+  const students = readJson(usersFile, []);
+  const rows = [
+    ['Student', 'Registration Number', 'Course', 'Assignment', 'Submitted At', 'Late', 'Mark', 'Maximum Mark', 'Feedback']
+  ];
+  for (const submission of portal.submissions.filter((item) => item.assignmentId === assignment.id)) {
+    const student = students.find((item) => item.id === submission.studentId);
+    if (!student) continue;
+    rows.push([
+      student.fullName,
+      student.regNumber,
+      assignment.courseCode,
+      assignment.title,
+      submission.submittedAt,
+      submission.late ? 'Yes' : 'No',
+      submission.grade ?? '',
+      assignment.maxMarks,
+      submission.feedback
+    ]);
+  }
+  const csv = rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="grades-${assignment.id}.csv"`,
+    'X-Content-Type-Options': 'nosniff'
+  });
+  res.send(csv);
+});
+
+app.get('/api/student/course-materials/:materialId/file', requireStudentSession, asyncRoute(async (req, res) => {
+  const material = readTeacherPortal().materials.find((item) => item.id === req.params.materialId);
+  if (!material) return res.status(404).json({ error: 'Course PDF not found.' });
+  return streamTeacherPdf(material, res);
+}));
+
+app.get('/api/teacher/course-materials/:materialId/file', requireTeacherSession, asyncRoute(async (req, res) => {
+  const material = readTeacherPortal().materials.find(
+    (item) => item.id === req.params.materialId && item.teacherId === req.teacher.id
+  );
+  if (!material) return res.status(404).json({ error: 'Course PDF not found.' });
+  return streamTeacherPdf(material, res);
+}));
+
+app.get('/api/student/submissions/:submissionId/file', requireStudentSession, asyncRoute(async (req, res) => {
+  const submission = readTeacherPortal().submissions.find(
+    (item) => item.id === req.params.submissionId && item.studentId === req.student.id
+  );
+  if (!submission) return res.status(404).json({ error: 'Submission PDF not found.' });
+  return streamTeacherPdf(submission, res);
+}));
+
+app.get('/api/teacher/submissions/:submissionId/file', requireTeacherSession, asyncRoute(async (req, res) => {
+  const portal = readTeacherPortal();
+  const submission = portal.submissions.find((item) => item.id === req.params.submissionId);
+  const assignment = submission && portal.assignments.find(
+    (item) => item.id === submission.assignmentId && item.teacherId === req.teacher.id
+  );
+  if (!submission || !assignment) return res.status(404).json({ error: 'Submission PDF not found.' });
+  return streamTeacherPdf(submission, res);
+}));
 
 if (require.main === module) {
   app.listen(PORT, () => {

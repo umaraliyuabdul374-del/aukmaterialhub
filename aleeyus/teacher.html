@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#123c2a" />
+  <title>Teacher Portal | Al-Qalam Hub</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --green: #167347;
+      --dark: #123c2a;
+      --gold: #c5a059;
+      --bg: #f5f7f5;
+      --border: #e1e8e3;
+      --muted: #68776e;
+      font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #17251d;
+      background: var(--bg);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px max(20px, calc((100% - 1100px) / 2));
+      color: #fff;
+      background: var(--dark);
+      border-bottom: 2px solid var(--gold);
+    }
+    header a { color: #fff; }
+    header h1 { margin: 0; font-size: 19px; }
+    main { width: min(1100px, calc(100% - 32px)); margin: 28px auto 60px; }
+    .panel, section {
+      margin: 16px 0;
+      padding: 22px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 8px 26px rgba(27, 55, 37, .05);
+    }
+    .hidden { display: none !important; }
+    .muted, .hint { color: var(--muted); line-height: 1.55; }
+    .auth-grid, .dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .dashboard-grid > section { margin: 0; }
+    .form-group { margin: 12px 0; }
+    label { display: block; margin-bottom: 6px; color: #34483c; font-size: 13px; font-weight: 650; }
+    input, textarea, select {
+      width: 100%;
+      min-height: 42px;
+      padding: 10px 12px;
+      border: 1px solid #cbd7cf;
+      border-radius: 8px;
+      font: inherit;
+      color: #17251d;
+      background: #fff;
+    }
+    textarea { min-height: 92px; resize: vertical; }
+    input:focus, textarea:focus, select:focus { outline: 3px solid rgba(22, 115, 71, .15); border-color: var(--green); }
+    button, .button-link {
+      display: inline-flex;
+      min-height: 40px;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 14px;
+      border: 0;
+      border-radius: 8px;
+      color: #fff;
+      background: var(--green);
+      font: inherit;
+      font-weight: 650;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    button:hover, .button-link:hover { background: var(--dark); }
+    button.secondary, .button-link.secondary { color: #355442; background: #edf3ee; border: 1px solid var(--border); }
+    button:disabled { opacity: .65; cursor: wait; }
+    .status { min-height: 22px; margin: 10px 0; color: var(--muted); }
+    .status.error { color: #a52a2a; }
+    .status.success { color: #167347; }
+    .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .record-list { display: grid; gap: 10px; margin-top: 12px; }
+    .record, .question-form {
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fbfcfb;
+    }
+    .record h3 { margin: 0 0 6px; font-size: 16px; }
+    .record p { margin: 5px 0; }
+    .question-form { margin: 12px 0; }
+    .question-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .question-heading h3 { margin: 0; font-size: 15px; }
+    .question-form button.remove-question { min-height: 32px; padding: 5px 10px; color: #8c2828; background: #fff1f1; }
+    .submission-preview { display: block; width: 100%; height: 480px; margin: 12px 0; border: 1px solid var(--border); border-radius: 8px; background: #f2f4f2; }
+    .empty { color: var(--muted); font-size: 14px; }
+    @media (max-width: 760px) {
+      .auth-grid, .dashboard-grid { grid-template-columns: 1fr; }
+      header { align-items: flex-start; flex-direction: column; }
+      main { margin-top: 16px; }
+      .panel, section { padding: 17px; }
+      .submission-preview { height: 360px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Al-Qalam Teacher / Lecturer Portal</h1>
+    <nav><a href="/">Student Portal</a></nav>
+  </header>
+  <main>
+    <div id="authPanel" class="panel">
+      <h2>Teacher sign in</h2>
+      <p class="muted">Teacher accounts are approved by the hub administrator.</p>
+      <div class="auth-grid">
+        <form id="teacherLoginForm">
+          <h3>Sign in</h3>
+          <div class="form-group">
+            <label for="loginEmail">Email</label>
+            <input id="loginEmail" type="email" autocomplete="username" required />
+          </div>
+          <div class="form-group">
+            <label for="loginPassword">Password</label>
+            <input id="loginPassword" type="password" autocomplete="current-password" required />
+          </div>
+          <button type="submit">Sign in</button>
+        </form>
+        <form id="teacherRegisterForm">
+          <h3>Register with an admin code</h3>
+          <div class="form-group">
+            <label for="registerName">Full name</label>
+            <input id="registerName" autocomplete="name" required />
+          </div>
+          <div class="form-group">
+            <label for="registerEmail">Email</label>
+            <input id="registerEmail" type="email" autocomplete="email" required />
+          </div>
+          <div class="form-group">
+            <label for="registerPassword">Password (at least 12 characters)</label>
+            <input id="registerPassword" type="password" autocomplete="new-password" minlength="12" required />
+          </div>
+          <div class="form-group">
+            <label for="registerInviteCode">Administrator invitation code</label>
+            <input id="registerInviteCode" type="password" autocomplete="off" required />
+          </div>
+          <button type="submit">Create teacher account</button>
+        </form>
+      </div>
+      <div id="authStatus" class="status" role="status" aria-live="polite"></div>
+    </div>
+
+    <div id="activationPanel" class="panel hidden">
+      <h2>Accept teacher invitation</h2>
+      <p class="muted">Set a password to activate your administrator-approved teacher account.</p>
+      <form id="teacherActivationForm">
+        <div class="form-group">
+          <label for="activationPassword">Password (at least 12 characters)</label>
+          <input id="activationPassword" type="password" autocomplete="new-password" minlength="12" required />
+        </div>
+        <div class="form-group">
+          <label for="activationPasswordConfirm">Confirm password</label>
+          <input id="activationPasswordConfirm" type="password" autocomplete="new-password" minlength="12" required />
+        </div>
+        <button id="activateTeacherButton" type="submit">Activate teacher account</button>
+      </form>
+      <div id="activationStatus" class="status" role="status" aria-live="polite"></div>
+      <p class="hint"><a href="/teacher.html">Return to teacher sign in</a></p>
+    </div>
+
+    <div id="dashboardPanel" class="hidden">
+      <section>
+        <div class="toolbar">
+          <div>
+            <h2 id="teacherWelcome">Teacher Dashboard</h2>
+            <p class="muted">Upload course resources, publish assignments and timed tests, and grade submissions.</p>
+          </div>
+          <button id="teacherLogout" type="button" class="secondary">Sign out</button>
+        </div>
+        <div id="dashboardStatus" class="status" role="status" aria-live="polite"></div>
+      </section>
+
+      <div class="dashboard-grid">
+        <section>
+          <h2>Course PDFs</h2>
+          <form id="materialForm">
+            <div class="form-group">
+              <label for="materialCourse">Course code / title</label>
+              <input id="materialCourse" maxlength="80" placeholder="e.g. SEN 410: Software Architecture" required />
+            </div>
+            <div class="form-group">
+              <label for="materialTitle">PDF title</label>
+              <input id="materialTitle" maxlength="160" required />
+            </div>
+            <div class="form-group">
+              <label for="materialPdf">PDF file (max 20 MB)</label>
+              <input id="materialPdf" type="file" accept="application/pdf,.pdf" required />
+            </div>
+            <button type="submit">Upload PDF</button>
+          </form>
+          <div id="materialList" class="record-list"></div>
+        </section>
+
+        <section>
+          <h2>Create assignment</h2>
+          <form id="assignmentForm">
+            <div class="form-group">
+              <label for="assignmentTitle">Assignment title</label>
+              <input id="assignmentTitle" maxlength="160" required />
+            </div>
+            <div class="form-group">
+              <label for="assignmentCourse">Course code / title</label>
+              <input id="assignmentCourse" maxlength="80" required />
+            </div>
+            <div class="form-group">
+              <label for="assignmentInstructions">Instructions</label>
+              <textarea id="assignmentInstructions" maxlength="5000"></textarea>
+            </div>
+            <div class="form-group">
+              <label for="assignmentDeadline">Deadline</label>
+              <input id="assignmentDeadline" type="datetime-local" required />
+            </div>
+            <div class="form-group">
+              <label for="assignmentMaxMarks">Maximum marks</label>
+              <input id="assignmentMaxMarks" type="number" min="0.01" max="10000" step="any" value="100" required />
+            </div>
+            <button type="submit">Publish assignment</button>
+          </form>
+          <div id="assignmentList" class="record-list"></div>
+        </section>
+
+        <section>
+          <h2>Build timed multiple-choice test</h2>
+          <form id="testForm">
+            <div class="form-group">
+              <label for="testTitle">Test title</label>
+              <input id="testTitle" maxlength="160" required />
+            </div>
+            <div class="form-group">
+              <label for="testCourse">Course code / title</label>
+              <input id="testCourse" maxlength="80" required />
+            </div>
+            <div class="form-group">
+              <label for="testDuration">Duration (minutes)</label>
+              <input id="testDuration" type="number" min="1" max="240" value="30" required />
+            </div>
+            <div id="questionList"></div>
+            <button id="addQuestion" type="button" class="secondary">Add question</button>
+            <button type="submit">Publish test</button>
+          </form>
+          <div id="testList" class="record-list"></div>
+        </section>
+
+        <section>
+          <h2>Student submissions &amp; grading</h2>
+          <p class="muted">Preview each PDF, enter a mark and feedback, then save. Use an assignment’s CSV button to export its grade sheet.</p>
+          <div id="submissionList" class="record-list"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="/teacher.js"></script>
+</body>
+</html>

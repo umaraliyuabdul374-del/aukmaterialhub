@@ -1,0 +1,174 @@
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+
+test('admins can email, resend, revoke, and activate teacher invitations', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aukmaterialhub-teacher-invites-'));
+  const environmentKeys = [
+    'DATA_DIR',
+    'ADMIN_EMAIL',
+    'ADMIN_PASSWORD_HASH',
+    'APP_BASE_URL',
+    'GMAIL_USER',
+    'GMAIL_APP_PASSWORD'
+  ];
+  const originalEnvironment = Object.fromEntries(
+    environmentKeys.map((key) => [key, process.env[key]])
+  );
+  const adminPassword = 'test-admin-password';
+  const adminSalt = 'b'.repeat(32);
+  process.env.DATA_DIR = dataDir;
+  process.env.ADMIN_EMAIL = 'admin@example.com';
+  process.env.ADMIN_PASSWORD_HASH =
+    `${adminSalt}:${crypto.scryptSync(adminPassword, adminSalt, 64).toString('hex')}`;
+  process.env.APP_BASE_URL = 'https://hub.example.com';
+  process.env.GMAIL_USER = 'admin@example.com';
+  process.env.GMAIL_APP_PASSWORD = 'test-app-password';
+
+  const app = require('../server');
+  const sentMessages = [];
+  app.locals.repInviteMailTransport = {
+    sendMail: async (message) => {
+      sentMessages.push(message);
+      return { messageId: `test-message-${sentMessages.length}` };
+    }
+  };
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await new Promise((resolve) => server.once('listening', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+
+    const adminPage = await fetch(`${origin}/admin.html`);
+    assert.equal(adminPage.status, 200);
+    assert.match(await adminPage.text(), /Teacher invitations/);
+    const adminScript = await fetch(`${origin}/admin.js`);
+    assert.match(await adminScript.text(), /api\/admin\/teacher-invites/);
+    const teacherPage = await fetch(`${origin}/teacher.html`);
+    assert.match(await teacherPage.text(), /Accept teacher invitation/);
+    const teacherScript = await fetch(`${origin}/teacher.js`);
+    assert.match(await teacherScript.text(), /api\/teacher\/invites\/accept/);
+
+    const unauthenticatedInvite = await fetch(`${origin}/api/admin/teacher-invites`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'lecturer@example.com', name: 'Test Lecturer' })
+    });
+    assert.equal(unauthenticatedInvite.status, 401);
+
+    const adminLogin = await fetch(`${origin}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', password: adminPassword })
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminCookie = adminLogin.headers.get('set-cookie').split(';')[0];
+
+    const message = 'Welcome to teach with us.\nPlease contact the office.';
+    const invitationResponse = await fetch(`${origin}/api/admin/teacher-invites`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        email: 'Lecturer@Example.com',
+        name: 'Test Lecturer',
+        message
+      })
+    });
+    assert.equal(invitationResponse.status, 201);
+    assert.equal(sentMessages[0].to, 'lecturer@example.com');
+    assert.ok(sentMessages[0].text.includes(message));
+    assert.match(sentMessages[0].text, /https:\/\/hub\.example\.com\/teacher\.html#token=/);
+    assert.ok(sentMessages[0].html.includes('Welcome to teach with us.<br>Please contact the office.'));
+    assert.equal(sentMessages[0].html.includes('<script>'), false);
+
+    const initialToken = sentMessages[0].text.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
+    assert.ok(initialToken);
+    const listResponse = await fetch(`${origin}/api/admin/teacher-invites`, {
+      headers: { cookie: adminCookie }
+    });
+    assert.equal(listResponse.status, 200);
+    const invitations = (await listResponse.json()).invitations;
+    assert.equal(invitations.length, 1);
+    assert.equal(invitations[0].email, 'lecturer@example.com');
+    assert.equal('tokenHash' in invitations[0], false);
+
+    const resend = await fetch(`${origin}/api/admin/teacher-invites/${invitations[0].id}/resend`, {
+      method: 'POST',
+      headers: { cookie: adminCookie }
+    });
+    assert.equal(resend.status, 200);
+    const freshToken = sentMessages[1].text.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
+    assert.ok(freshToken);
+    assert.notEqual(freshToken, initialToken);
+
+    const invalidatedToken = await fetch(`${origin}/api/teacher/invites/accept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: initialToken, password: 'a-strong-teacher-password' })
+    });
+    assert.equal(invalidatedToken.status, 400);
+
+    const weakPassword = await fetch(`${origin}/api/teacher/invites/accept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: freshToken, password: 'short' })
+    });
+    assert.equal(weakPassword.status, 400);
+
+    const accepted = await fetch(`${origin}/api/teacher/invites/accept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: freshToken, password: 'a-strong-teacher-password' })
+    });
+    assert.equal(accepted.status, 201);
+    const acceptedBody = await accepted.json();
+    assert.equal(acceptedBody.teacher.email, 'lecturer@example.com');
+    assert.equal(acceptedBody.teacher.role, 'teacher');
+    assert.equal('passwordHash' in acceptedBody.teacher, false);
+    const teacherCookie = accepted.headers.get('set-cookie').split(';')[0];
+
+    const teacherSession = await fetch(`${origin}/api/teacher/session`, {
+      headers: { cookie: teacherCookie }
+    });
+    assert.equal(teacherSession.status, 200);
+    assert.equal((await teacherSession.json()).teacher.fullName, 'Test Lecturer');
+
+    const reusedToken = await fetch(`${origin}/api/teacher/invites/accept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: freshToken, password: 'a-strong-teacher-password' })
+    });
+    assert.equal(reusedToken.status, 400);
+
+    const emptyList = await fetch(`${origin}/api/admin/teacher-invites`, {
+      headers: { cookie: adminCookie }
+    });
+    assert.equal((await emptyList.json()).invitations.length, 0);
+
+    const secondInvitation = await fetch(`${origin}/api/admin/teacher-invites`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ email: 'second@example.com', name: 'Second Teacher' })
+    });
+    assert.equal(secondInvitation.status, 201);
+    const secondInviteId = (await (await fetch(`${origin}/api/admin/teacher-invites`, {
+      headers: { cookie: adminCookie }
+    })).json()).invitations[0].id;
+    const revoke = await fetch(`${origin}/api/admin/teacher-invites/${secondInviteId}`, {
+      method: 'DELETE',
+      headers: { cookie: adminCookie }
+    });
+    assert.equal(revoke.status, 204);
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    for (const [key, value] of Object.entries(originalEnvironment)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

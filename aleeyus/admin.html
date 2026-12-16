@@ -429,7 +429,7 @@
     <div class="login-panel">
       <p class="eyebrow">Administrator access</p>
       <h2 id="loginTitle">Sign in to your console</h2>
-      <p class="hint">Manage class-rep invitations and review hub activity.</p>
+      <p class="hint">Manage invitations for class representatives and teachers, and review hub activity.</p>
       <form id="loginForm" autocomplete="on">
         <label for="adminEmail">Admin email</label>
         <input id="adminEmail" name="username" type="email" autocomplete="username" placeholder="admin@example.com" required />
@@ -464,8 +464,13 @@
         </button>
         <button class="nav-link" type="button" data-view="invitations">
           <span class="nav-symbol" aria-hidden="true">IN</span>
-          <span>Invitations</span>
+          <span>Class-rep invitations</span>
           <span id="pendingNavCount" class="nav-count">0</span>
+        </button>
+        <button class="nav-link" type="button" data-view="teacher-invitations">
+          <span class="nav-symbol" aria-hidden="true">TC</span>
+          <span>Teacher invitations</span>
+          <span id="teacherInviteNavCount" class="nav-count">0</span>
         </button>
       </nav>
       <div class="sidebar-spacer"></div>
@@ -493,7 +498,8 @@
             <h1 id="pageTitle">Overview</h1>
             <p id="pageDescription">A live snapshot of activity across your material hub.</p>
           </div>
-          <button class="primary-button" type="button" data-open-invite>+ New invitation</button>
+          <button id="newRepInviteButton" class="primary-button" type="button" data-open-invite>+ Invite class rep</button>
+          <button id="newTeacherInviteButton" class="primary-button hidden" type="button" data-open-teacher-invite>+ Invite teacher</button>
         </div>
 
         <section id="overviewView" class="page-view" aria-label="Overview">
@@ -581,6 +587,42 @@
             </div>
           </section>
         </section>
+
+        <section id="teacher-invitationsView" class="page-view hidden" aria-label="Teacher invitation management">
+          <div class="invitation-tools">
+            <div class="search-field">
+              <label for="teacherInvitationSearch">Find a teacher invitation</label>
+              <input id="teacherInvitationSearch" type="search" placeholder="Search teacher name or email" />
+            </div>
+            <div class="tool-actions">
+              <button id="loadTeacherInvitationsButton" class="secondary-button" type="button">Refresh</button>
+              <button class="primary-button" type="button" data-open-teacher-invite>+ Invite teacher</button>
+            </div>
+          </div>
+          <section class="panel table-panel" aria-labelledby="teacherPendingTitle">
+            <div class="panel-header">
+              <div><h2 id="teacherPendingTitle">Pending teacher invitations</h2><p id="teacherInvitationCount" class="table-count">Loading…</p></div>
+              <p id="teacherPendingStatus" class="status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Teacher</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Sent</th>
+                    <th scope="col">Expires</th>
+                    <th scope="col"><span class="hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody id="teacherInvitationRows">
+                  <tr><td class="table-empty" colspan="6">Sign in to view teacher invitations.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </section>
       </main>
     </div>
   </div>
@@ -633,6 +675,40 @@
           <p id="inviteStatus" class="status" role="status" aria-live="polite"></p>
           <button id="cancelInviteButton" class="secondary-button" type="button">Cancel</button>
           <button id="sendButton" class="primary-button" type="submit">Send message and invitation</button>
+        </div>
+      </form>
+    </section>
+  </div>
+  <div id="teacherInviteDialog" class="modal-backdrop hidden" role="presentation">
+    <section class="invite-dialog" role="dialog" aria-modal="true" aria-labelledby="teacherInviteDialogTitle">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">Teacher / lecturer access</p>
+          <h2 id="teacherInviteDialogTitle">Invite a teacher</h2>
+          <p>They receive a one-use link to create an approved account. The link expires after 24 hours.</p>
+        </div>
+        <button id="closeTeacherInviteButton" class="close-button" type="button" aria-label="Close teacher invitation form">&times;</button>
+      </div>
+      <form id="teacherInviteForm" class="dialog-body">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="teacherInviteEmail">Teacher email</label>
+            <input id="teacherInviteEmail" type="email" autocomplete="email" placeholder="lecturer@example.com" required />
+          </div>
+          <div class="form-field">
+            <label for="teacherInviteName">Full name</label>
+            <input id="teacherInviteName" autocomplete="name" placeholder="Teacher or lecturer name" maxlength="120" required />
+          </div>
+          <div class="form-field full">
+            <label for="teacherInviteMessage">Personal message (optional)</label>
+            <textarea id="teacherInviteMessage" rows="5" maxlength="2000" placeholder="Add a note to include in the invitation email..."></textarea>
+            <p class="field-hint">Maximum 2,000 characters.</p>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <p id="teacherInviteStatus" class="status" role="status" aria-live="polite"></p>
+          <button id="cancelTeacherInviteButton" class="secondary-button" type="button">Cancel</button>
+          <button id="sendTeacherInviteButton" class="primary-button" type="submit">Send teacher invitation</button>
         </div>
       </form>
     </section>

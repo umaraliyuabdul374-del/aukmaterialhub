@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Al-Qalam Hub" />
-  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
   <style>
@@ -55,6 +55,7 @@
     .top-bar-brand { display: inline-flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
     .graduation-cap-icon { width: 23px; height: 23px; flex: 0 0 23px; color: var(--accent-gold); }
     .install-help-message { flex-basis: 100%; margin: 0; color: #f3dfa9; font-size: 12px; line-height: 1.5; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
     .rep-link-btn {
       display: inline-block;
@@ -71,6 +72,8 @@
     }
     .rep-link-btn:hover { background: rgba(255, 255, 255, 0.25); border-color: var(--accent-gold); }
     .top-bar-actions { display: flex; align-items: center; gap: 8px; }
+    .theme-toggle { display: inline-flex; min-width: 38px; align-items: center; justify-content: center; padding: 8px; }
+    .theme-toggle svg { width: 17px; height: 17px; }
 
     .portal-header {
       padding: 22px 24px;
@@ -292,6 +295,55 @@
       gap: 10px;
       font-size: 13px;
     }
+    .student-work-section { margin: 18px 0; padding: 14px; border: 1px solid var(--border-color); border-radius: 10px; background: rgba(255, 255, 255, .55); }
+    .student-work-section h3 { margin-bottom: 12px; color: var(--primary-dark); font-size: 17px; }
+    .student-work-item { display: block; }
+    .student-work-item h4 { margin: 0 0 7px; color: var(--primary-dark); font-size: 15px; }
+    .student-work-item .btn { max-width: 280px; margin-top: 10px; }
+    .student-work-instructions { margin: 8px 0; white-space: pre-wrap; line-height: 1.55; }
+    .student-assignment-form label { display: grid; gap: 8px; }
+    .student-assignment-form input { width: 100%; }
+    .material-link { color: var(--primary-green); font-weight: 650; }
+    .student-test-question { margin: 14px 0; padding: 14px; border: 1px solid var(--border-color); border-radius: 9px; }
+    .student-test-question legend { padding: 0 5px; font-weight: 650; line-height: 1.5; }
+    .student-test-option { display: flex; align-items: flex-start; gap: 8px; margin: 9px 0; font-weight: 400; }
+    .student-test-option input { width: auto; min-height: auto; margin-top: 3px; }
+    .material-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .material-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .material-badge { display: inline-flex; align-items: center; padding: 4px 7px; border: 1px solid #e1e8e3; border-radius: 999px; background: #f5f7f5; color: #4a6252; font-size: 10px; font-weight: 650; }
+    .material-action {
+      display: inline-flex;
+      min-height: 36px;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 10px;
+      border: 1px solid #d5e0d8;
+      border-radius: 8px;
+      background: #fff;
+      color: var(--primary-green);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .material-action:hover { background: #eef6f0; border-color: var(--primary-green); }
+    .material-action:disabled { cursor: wait; opacity: .7; }
+    .material-action-primary { border-color: var(--primary-green); background: var(--primary-green); color: #fff; }
+    .material-action-primary:hover { background: var(--primary-dark); color: #fff; }
+    .material-uploader { color: var(--text-muted); font-size: 12px; }
+    .offline-library-intro { margin-bottom: 16px; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
+    .offline-empty { padding: 18px; border: 1px dashed #cbd7cf; border-radius: 10px; color: var(--text-muted); font-size: 13px; line-height: 1.6; text-align: center; }
+    .browse-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .browse-filters .form-group { margin: 0; }
+    .skeleton-list { display: grid; gap: 10px; }
+    .skeleton-material { display: grid; gap: 11px; padding: 15px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--card-bg); }
+    .skeleton-line { height: 12px; border-radius: 99px; background: linear-gradient(90deg, #e8eee9 25%, #f5f7f5 50%, #e8eee9 75%); background-size: 200% 100%; animation: skeleton-shimmer 1.35s ease-in-out infinite; }
+    .skeleton-line.wide { width: 58%; height: 16px; }
+    .skeleton-line.medium { width: 38%; }
+    .skeleton-line.short { width: 22%; }
+    @keyframes skeleton-shimmer { to { background-position: -200% 0; } }
+    .mobile-bottom-nav { display: none; }
 
     .status-msg { margin-top: 12px; font-size: 13px; text-align: left; min-height: 18px; line-height: 1.5; }
     .error { color: #d93838; }
@@ -305,6 +357,49 @@
       font-size: 12px;
       border-top: 2px solid var(--accent-gold);
     }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --primary-green: #63cf96;
+      --primary-dark: #dcebe1;
+      --bg-light: #111914;
+      --card-bg: #1b2820;
+      --text-main: #edf5ef;
+      --text-muted: #b0bfb4;
+      --border-color: #35473b;
+    }
+    :root[data-theme="dark"] body { background-image: radial-gradient(ellipse at 10% 12%, rgba(197, 160, 89, .06), transparent 30%); }
+    :root[data-theme="dark"] .top-bar,
+    :root[data-theme="dark"] .portal-footer { background-color: #0b2117; }
+    :root[data-theme="dark"] .portal-header { background: #17231b; }
+    :root[data-theme="dark"] .portal-card,
+    :root[data-theme="dark"] .material-item,
+    :root[data-theme="dark"] .skeleton-material { background: var(--card-bg); border-color: var(--border-color); }
+    :root[data-theme="dark"] .portal-eyebrow { color: #d9b866; }
+    :root[data-theme="dark"] .highlight-number,
+    :root[data-theme="dark"] .item-btn,
+    :root[data-theme="dark"] .btn-secondary,
+    :root[data-theme="dark"] .btn-outline,
+    :root[data-theme="dark"] .google-auth,
+    :root[data-theme="dark"] .material-action:not(.material-action-primary) { background: #223128; border-color: var(--border-color); color: var(--text-main); }
+    :root[data-theme="dark"] .highlight-copy strong,
+    :root[data-theme="dark"] label { color: #d8e6dc; }
+    :root[data-theme="dark"] .btn { color: #082114; }
+    :root[data-theme="dark"] .btn:hover,
+    :root[data-theme="dark"] .btn-secondary:hover { background: #245c3e; color: #fff; }
+    :root[data-theme="dark"] .btn-outline:hover,
+    :root[data-theme="dark"] .password-toggle:hover { background: #314537; color: #e6f4ea; }
+    :root[data-theme="dark"] .material-action-primary { color: #082114; }
+    :root[data-theme="dark"] .material-action-primary:hover { background: #245c3e; color: #fff; }
+    :root[data-theme="dark"] input,
+    :root[data-theme="dark"] select { background: #121b15; border-color: #43584a; color: var(--text-main); }
+    :root[data-theme="dark"] input::placeholder { color: #94a69a; }
+    :root[data-theme="dark"] .material-badge { background: #25352a; border-color: #415648; color: #c4d6ca; }
+    :root[data-theme="dark"] .offline-empty { border-color: #43584a; }
+    :root[data-theme="dark"] .skeleton-line { background: linear-gradient(90deg, #25352a 25%, #34483a 50%, #25352a 75%); background-size: 200% 100%; }
+    :root[data-theme="dark"] .mobile-bottom-nav { background: rgba(20, 32, 24, .96); border-color: var(--border-color); }
+    :root[data-theme="dark"] .mobile-nav-button { color: #b6c6ba; }
+    :root[data-theme="dark"] .mobile-nav-button[aria-current="page"] { color: #77dda8; }
 
     .hidden { display: none !important; }
     .main-content.single-column { display: flex; justify-content: center; width: 100%; padding: 38px 24px; }
@@ -341,8 +436,43 @@
       .material-item { align-items: flex-start; flex-direction: column; }
     }
 
+    @media (max-width: 760px) {
+      body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+      .browse-filters { grid-template-columns: 1fr; gap: 8px; }
+      .mobile-bottom-nav {
+        position: fixed;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 20;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        padding: 7px 8px calc(7px + env(safe-area-inset-bottom));
+        border-top: 1px solid var(--border-color);
+        background: rgba(255, 255, 255, .96);
+        backdrop-filter: blur(14px);
+      }
+      .mobile-nav-button {
+        display: grid;
+        min-height: 48px;
+        align-content: center;
+        justify-items: center;
+        gap: 3px;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        color: #68776e;
+        font: inherit;
+        font-size: 10px;
+        font-weight: 650;
+      }
+      .mobile-nav-button svg { width: 19px; height: 19px; }
+      .mobile-nav-button[aria-current="page"] { color: var(--primary-green); background: rgba(22, 115, 71, .08); }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+      .skeleton-line { animation: none; }
     }
   </style>
 </head>
@@ -357,11 +487,18 @@
       <span>Al-Qalam PDF &amp; Materials Hub</span>
     </span>
     <div class="top-bar-actions">
+      <a class="rep-link-btn" href="/teacher.html">Teacher / Lecturer Portal</a>
       <button type="button" class="rep-link-btn" onclick="showCard('repUploadCard')">Class Rep PDF Upload</button>
       <a class="rep-link-btn" href="/admin.html">Admin Console</a>
       <button type="button" id="installAppButton" class="rep-link-btn hidden" aria-describedby="installHelpMessage">Install App</button>
+      <button type="button" id="themeToggle" class="rep-link-btn theme-toggle" aria-label="Enable dark mode" aria-describedby="themeStatus" aria-pressed="false" title="Enable dark mode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.2 15.2A8.3 8.3 0 0 1 8.8 3.8 8.5 8.5 0 1 0 20.2 15.2Z"></path>
+        </svg>
+      </button>
     </div>
     <p id="installHelpMessage" class="install-help-message hidden" role="status" aria-live="polite"></p>
+    <span id="themeStatus" class="visually-hidden" role="status" aria-live="polite"></span>
   </div>
 
   <header class="portal-header">
@@ -411,6 +548,53 @@
       <p id="googleSignInNote" class="auth-note">Google sign-in is coming soon.</p>
       <p class="auth-switch">New student? <button type="button" onclick="showCard('registerCard')">Create an account</button></p>
       <div id="entryStatus" class="status-msg" role="status" aria-live="polite"></div>
+      <button type="button" class="btn btn-secondary" onclick="showCard('browseMaterialsCard')">Browse all materials</button>
+      <button type="button" class="btn btn-secondary" onclick="showCard('savedOfflineCard')">Saved offline PDFs</button>
+    </div>
+
+    <!-- MATERIAL BROWSER -->
+    <div id="browseMaterialsCard" class="portal-card hidden">
+      <h2 class="card-title">Browse course materials</h2>
+      <p class="card-subtitle">Filter the complete materials library instantly by course code, level, or material type.</p>
+      <div class="browse-filters">
+        <div class="form-group">
+          <label for="browseCourseFilter">Course code</label>
+          <input type="search" id="browseCourseFilter" placeholder="e.g., SEN 410" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="browseLevelFilter">Level</label>
+          <select id="browseLevelFilter">
+            <option value="">All levels</option>
+            <option>100 Level</option>
+            <option>200 Level</option>
+            <option>300 Level</option>
+            <option>400 Level</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="browseTypeFilter">Material type</label>
+          <select id="browseTypeFilter">
+            <option value="">All types</option>
+            <option>Lecture notes</option>
+            <option>Past questions</option>
+            <option>Assignments</option>
+            <option>Slides</option>
+            <option>Other</option>
+          </select>
+        </div>
+      </div>
+      <div id="browseMaterialsStatus" class="status-msg" role="status" aria-live="polite"></div>
+      <div id="browseMaterialsList"></div>
+      <button type="button" class="btn btn-secondary" onclick="showCard('entryCard')">Back to home</button>
+    </div>
+
+    <!-- SAVED OFFLINE PDF LIBRARY -->
+    <div id="savedOfflineCard" class="portal-card hidden">
+      <h2 class="card-title">Saved offline PDFs</h2>
+      <p class="offline-library-intro">Open a saved PDF without using mobile data, or download it to your device for another PDF reader.</p>
+      <div id="savedOfflineStatus" class="status-msg" role="status" aria-live="polite"></div>
+      <div id="savedOfflinePdfList" class="selection-list"></div>
+      <button type="button" class="btn btn-secondary" onclick="showCard('entryCard')">Back to sign-in options</button>
     </div>
 
     <!-- 2. CREATE ACCOUNT -->
@@ -544,7 +728,17 @@
       </div>
 
       <button type="button" class="btn" onclick="loadCoursesForSelection()">View Courses</button>
+      <button type="button" class="btn btn-outline" style="margin-top:10px;" onclick="showCard('courseworkCard')">Assignments &amp; Tests</button>
       <button type="button" class="btn btn-secondary" onclick="signOutStudent()">Sign Out</button>
+    </div>
+
+    <!-- STUDENT ASSIGNMENTS AND TESTS -->
+    <div id="courseworkCard" class="portal-card hidden">
+      <h2 class="card-title">Assignments &amp; Tests</h2>
+      <p class="card-subtitle">View course PDFs, submit assignment PDFs, and take timed multiple-choice tests.</p>
+      <div id="studentWorkStatus" class="status-msg" role="status" aria-live="polite"></div>
+      <div id="studentWorkList"></div>
+      <button type="button" class="btn btn-secondary" onclick="showCard('levelDeptCard')">Back to Student Portal</button>
     </div>
 
     <!-- 6. SELECT COURSE -->
@@ -614,6 +808,17 @@
         </div>
 
         <div class="form-group">
+          <label for="repMaterialType">Material Type</label>
+          <select id="repMaterialType">
+            <option>Lecture notes</option>
+            <option>Past questions</option>
+            <option>Assignments</option>
+            <option>Slides</option>
+            <option>Other</option>
+          </select>
+        </div>
+
+        <div class="form-group">
           <label for="repPdfFile">Select PDF File</label>
           <input type="file" id="repPdfFile" accept="application/pdf,.pdf" />
         </div>
@@ -629,6 +834,25 @@
   <footer class="portal-footer">
     &copy; 2026 Al-Qalam PDF &amp; Materials Hub
   </footer>
+
+  <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Primary navigation">
+    <button type="button" class="mobile-nav-button" data-mobile-section="home" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7"></path><path d="M5 9v12h14V9"></path><path d="M9 21v-7h6v7"></path></svg>
+      <span>Home</span>
+    </button>
+    <button type="button" class="mobile-nav-button" data-mobile-section="courses">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"></path><path d="M4 5.5v16"></path><path d="M8 7h8M8 11h8"></path></svg>
+      <span>Courses</span>
+    </button>
+    <button type="button" class="mobile-nav-button" data-mobile-section="browse">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5M8 10.8h5.6M10.8 8v5.6"></path></svg>
+      <span>Browse</span>
+    </button>
+    <button type="button" class="mobile-nav-button" data-mobile-section="saved">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12a2 2 0 0 1 2 2V21l-8-4-8 4V5.5a2 2 0 0 1 2-2Z"></path></svg>
+      <span>Saved Offline</span>
+    </button>
+  </nav>
 
   <script src="app.js"></script>
 </body>

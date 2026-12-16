@@ -25,9 +25,25 @@ const pageTitle = document.getElementById('pageTitle');
 const pageDescription = document.getElementById('pageDescription');
 const breadcrumbCurrent = document.getElementById('breadcrumbCurrent');
 const pendingNavCount = document.getElementById('pendingNavCount');
+const teacherInvitationRows = document.getElementById('teacherInvitationRows');
+const teacherInvitationSearch = document.getElementById('teacherInvitationSearch');
+const teacherInvitationCount = document.getElementById('teacherInvitationCount');
+const teacherPendingStatus = document.getElementById('teacherPendingStatus');
+const teacherInviteNavCount = document.getElementById('teacherInviteNavCount');
+const teacherInviteDialog = document.getElementById('teacherInviteDialog');
+const teacherInviteForm = document.getElementById('teacherInviteForm');
+const teacherInviteStatus = document.getElementById('teacherInviteStatus');
+const sendTeacherInviteButton = document.getElementById('sendTeacherInviteButton');
+const closeTeacherInviteButton = document.getElementById('closeTeacherInviteButton');
+const cancelTeacherInviteButton = document.getElementById('cancelTeacherInviteButton');
+const loadTeacherInvitationsButton = document.getElementById('loadTeacherInvitationsButton');
+const newRepInviteButton = document.getElementById('newRepInviteButton');
+const newTeacherInviteButton = document.getElementById('newTeacherInviteButton');
 let currentAdmin = null;
 let invitations = [];
+let teacherInvitations = [];
 let inviteDialogOpener = null;
+let teacherInviteDialogOpener = null;
 
 document.querySelectorAll('[data-toggle-password]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -49,6 +65,11 @@ const viewCopy = {
     title: 'Invitations',
     description: 'Compose, track, resend, or revoke class-rep access invitations.',
     breadcrumb: 'INVITATIONS'
+  },
+  'teacher-invitations': {
+    title: 'Teacher invitations',
+    description: 'Invite teachers and lecturers to create approved portal accounts.',
+    breadcrumb: 'TEACHER INVITATIONS'
   }
 };
 
@@ -79,6 +100,8 @@ function showView(name) {
   pageTitle.textContent = copy.title;
   pageDescription.textContent = copy.description;
   breadcrumbCurrent.textContent = copy.breadcrumb;
+  newRepInviteButton.classList.toggle('hidden', name === 'teacher-invitations');
+  newTeacherInviteButton.classList.toggle('hidden', name !== 'teacher-invitations');
 }
 
 async function adminRequest(url, options = {}) {
@@ -283,6 +306,67 @@ function renderInvitations() {
   }
 }
 
+function renderTeacherInvitations() {
+  const query = teacherInvitationSearch.value.trim().toLowerCase();
+  const matching = teacherInvitations.filter((invitation) => [
+    invitation.name,
+    invitation.email
+  ].some((value) => String(value || '').toLowerCase().includes(query)));
+
+  teacherInvitationRows.replaceChildren();
+  teacherInvitationCount.textContent = query
+    ? `${matching.length} of ${teacherInvitations.length} pending teacher invitation${teacherInvitations.length === 1 ? '' : 's'}`
+    : `${teacherInvitations.length} pending teacher invitation${teacherInvitations.length === 1 ? '' : 's'}`;
+  teacherInviteNavCount.textContent = String(teacherInvitations.length);
+
+  if (!matching.length) {
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 6;
+    cell.className = 'table-empty';
+    cell.textContent = query
+      ? 'No teacher invitations match your search.'
+      : 'No pending teacher invitations. Invite a teacher to get started.';
+    row.append(cell);
+    teacherInvitationRows.append(row);
+    return;
+  }
+
+  for (const invitation of matching) {
+    const row = document.createElement('tr');
+    row.append(makeCell(invitation.name), makeCell(invitation.email));
+    const status = document.createElement('td');
+    const badge = document.createElement('span');
+    badge.className = 'status-pill';
+    badge.textContent = 'Pending';
+    status.append(badge);
+    row.append(
+      status,
+      makeCell(formatDate(invitation.sentAt, { dateStyle: 'medium' })),
+      makeCell(formatDate(invitation.expiresAt, { dateStyle: 'medium', timeStyle: 'short' }))
+    );
+
+    const actions = document.createElement('td');
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'row-actions';
+    for (const [action, label, className] of [
+      ['resend', 'Resend', 'secondary-button'],
+      ['revoke', 'Revoke', 'danger-button']
+    ]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      button.dataset.teacherInviteAction = action;
+      button.dataset.teacherInviteId = invitation.id;
+      button.textContent = label;
+      actionGroup.append(button);
+    }
+    actions.append(actionGroup);
+    row.append(actions);
+    teacherInvitationRows.append(row);
+  }
+}
+
 async function loadOverview() {
   setStatus(overviewStatus, 'Refreshing dashboard...');
   try {
@@ -318,8 +402,25 @@ async function loadInvitations({ clearStatus = true } = {}) {
   }
 }
 
+async function loadTeacherInvitations({ clearStatus = true } = {}) {
+  if (clearStatus) setStatus(teacherPendingStatus, '');
+  loadTeacherInvitationsButton.disabled = true;
+  try {
+    const data = await adminRequest('/api/admin/teacher-invites');
+    teacherInvitations = data.invitations;
+    renderTeacherInvitations();
+    if (clearStatus) {
+      setStatus(teacherPendingStatus, `Updated ${formatDate(new Date(), { timeStyle: 'short' })}.`);
+    }
+  } catch (error) {
+    setStatus(teacherPendingStatus, error.message || 'Could not load teacher invitations.', 'error');
+  } finally {
+    loadTeacherInvitationsButton.disabled = false;
+  }
+}
+
 async function refreshWorkspace() {
-  await Promise.all([loadOverview(), loadInvitations()]);
+  await Promise.all([loadOverview(), loadInvitations(), loadTeacherInvitations()]);
 }
 
 function openInviteDialog() {
@@ -336,6 +437,22 @@ function closeInviteDialog() {
   document.body.style.overflow = '';
   setStatus(inviteStatus, '');
   if (inviteDialogOpener instanceof HTMLElement) inviteDialogOpener.focus();
+}
+
+function openTeacherInviteDialog() {
+  teacherInviteDialogOpener = document.activeElement;
+  teacherInviteDialog.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  setStatus(teacherInviteStatus, '');
+  document.getElementById('teacherInviteEmail').focus();
+}
+
+function closeTeacherInviteDialog() {
+  if (sendTeacherInviteButton.disabled) return;
+  teacherInviteDialog.classList.add('hidden');
+  document.body.style.overflow = '';
+  setStatus(teacherInviteStatus, '');
+  if (teacherInviteDialogOpener instanceof HTMLElement) teacherInviteDialogOpener.focus();
 }
 
 loginForm.addEventListener('submit', async (event) => {
@@ -369,7 +486,9 @@ logoutButton.addEventListener('click', async () => {
     await adminRequest('/api/admin/logout', { method: 'POST' });
     setAdminView(null);
     invitations = [];
+    teacherInvitations = [];
     renderInvitations();
+    renderTeacherInvitations();
     setStatus(loginStatus, 'You have signed out.');
   } catch (error) {
     setStatus(overviewStatus, error.message || 'Could not sign out.', 'error');
@@ -384,22 +503,35 @@ document.querySelectorAll('button[data-view]').forEach((button) => {
 document.querySelectorAll('[data-open-invite]').forEach((button) => {
   button.addEventListener('click', openInviteDialog);
 });
+document.querySelectorAll('[data-open-teacher-invite]').forEach((button) => {
+  button.addEventListener('click', openTeacherInviteDialog);
+});
 invitationSearch.addEventListener('input', renderInvitations);
+teacherInvitationSearch.addEventListener('input', renderTeacherInvitations);
 loadButton.addEventListener('click', refreshWorkspace);
+loadTeacherInvitationsButton.addEventListener('click', () => void loadTeacherInvitations());
 closeInviteButton.addEventListener('click', closeInviteDialog);
 cancelInviteButton.addEventListener('click', closeInviteDialog);
+closeTeacherInviteButton.addEventListener('click', closeTeacherInviteDialog);
+cancelTeacherInviteButton.addEventListener('click', closeTeacherInviteDialog);
 inviteDialog.addEventListener('click', (event) => {
   if (event.target === inviteDialog) closeInviteDialog();
 });
+teacherInviteDialog.addEventListener('click', (event) => {
+  if (event.target === teacherInviteDialog) closeTeacherInviteDialog();
+});
 document.addEventListener('keydown', (event) => {
-  if (inviteDialog.classList.contains('hidden')) return;
+  const activeDialog = [inviteDialog, teacherInviteDialog]
+    .find((dialog) => !dialog.classList.contains('hidden'));
+  if (!activeDialog) return;
   if (event.key === 'Escape') {
-    closeInviteDialog();
+    if (activeDialog === inviteDialog) closeInviteDialog();
+    else closeTeacherInviteDialog();
     return;
   }
   if (event.key !== 'Tab') return;
 
-  const focusable = [...inviteDialog.querySelectorAll(
+  const focusable = [...activeDialog.querySelectorAll(
     'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
   )];
   if (!focusable.length) return;
@@ -446,6 +578,35 @@ inviteForm.addEventListener('submit', async (event) => {
   }
 });
 
+teacherInviteForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!currentAdmin) return;
+
+  sendTeacherInviteButton.disabled = true;
+  setStatus(teacherInviteStatus, 'Sending a secure teacher invitation...');
+  try {
+    await adminRequest('/api/admin/teacher-invites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: document.getElementById('teacherInviteEmail').value,
+        name: document.getElementById('teacherInviteName').value,
+        message: document.getElementById('teacherInviteMessage').value
+      })
+    });
+    teacherInviteForm.reset();
+    teacherInviteDialog.classList.add('hidden');
+    document.body.style.overflow = '';
+    showView('teacher-invitations');
+    await refreshWorkspace();
+    setStatus(teacherPendingStatus, 'Teacher invitation email sent. Its activation link expires in 24 hours.', 'success');
+  } catch (error) {
+    setStatus(teacherInviteStatus, error.message || 'Could not send the teacher invitation.', 'error');
+  } finally {
+    sendTeacherInviteButton.disabled = false;
+  }
+});
+
 invitationRows.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-action][data-invite-id]');
   if (!button) return;
@@ -473,6 +634,38 @@ invitationRows.addEventListener('click', async (event) => {
     }
   } catch (error) {
     setStatus(pendingStatus, error.message || 'Could not update this invitation.', 'error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+teacherInvitationRows.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-teacher-invite-action][data-teacher-invite-id]');
+  if (!button) return;
+
+  const { teacherInviteAction: action, teacherInviteId: inviteId } = button.dataset;
+  if (action === 'revoke' && !window.confirm('Revoke this teacher invitation? Its activation link will stop working immediately.')) {
+    return;
+  }
+
+  button.disabled = true;
+  setStatus(teacherPendingStatus, action === 'resend' ? 'Sending a fresh teacher invitation...' : 'Revoking teacher invitation...');
+  try {
+    if (action === 'resend') {
+      await adminRequest(`/api/admin/teacher-invites/${encodeURIComponent(inviteId)}/resend`, {
+        method: 'POST'
+      });
+      await refreshWorkspace();
+      setStatus(teacherPendingStatus, 'A fresh teacher invitation was sent. The old activation link is invalid.', 'success');
+    } else {
+      await adminRequest(`/api/admin/teacher-invites/${encodeURIComponent(inviteId)}`, {
+        method: 'DELETE'
+      });
+      await refreshWorkspace();
+      setStatus(teacherPendingStatus, 'Teacher invitation revoked.', 'success');
+    }
+  } catch (error) {
+    setStatus(teacherPendingStatus, error.message || 'Could not update the teacher invitation.', 'error');
   } finally {
     button.disabled = false;
   }

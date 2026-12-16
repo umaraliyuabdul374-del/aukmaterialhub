@@ -1171,13 +1171,26 @@ const universityData = {
 };
 let currentUser = null;
 let currentRep = null;
+let activeStudentTestTimer = null;
 let chosenDept = '';
 let chosenLevel = '';
 let chosenCourse = '';
+let browseMaterialsCache = null;
 const rememberedStudentEmailsKey = 'alqalam.student.recent-emails.v1';
+const offlinePdfCacheName = 'alqalam-offline-pdfs-v1';
+const materialTypeOptions = ['Lecture notes', 'Past questions', 'Assignments', 'Slides', 'Other'];
+const offlineWorkerRegistrationPromise = 'serviceWorker' in navigator
+  ? navigator.serviceWorker.register('/service-worker.js').catch((error) => {
+    console.error('Could not register offline PDF support.', error);
+    return null;
+  })
+  : Promise.resolve(null);
 
 const allCards = [
   'entryCard',
+  'browseMaterialsCard',
+  'savedOfflineCard',
+  'courseworkCard',
   'registerCard',
   'loginCard',
   'legacyLoginCard',
@@ -1194,12 +1207,43 @@ function showCard(cardId) {
   const isAuthScreen = ['entryCard', 'registerCard', 'loginCard', 'legacyLoginCard'].includes(cardId);
   document.getElementById('portalIntro').classList.toggle('hidden', !isAuthScreen);
   document.querySelector('.main-content').classList.toggle('single-column', !isAuthScreen);
+  updateMobileNavigation(cardId);
   if (cardId === 'loginCard') {
     renderRememberedStudentEmails();
+  }
+  if (cardId === 'browseMaterialsCard') {
+    void loadBrowseMaterials();
+  }
+  if (cardId === 'savedOfflineCard') {
+    void renderSavedOfflinePdfs();
   }
   if (cardId === 'repUploadCard') {
     void renderRepState();
   }
+  if (cardId === 'courseworkCard') {
+    void loadStudentWork();
+  }
+}
+
+function updateMobileNavigation(cardId) {
+  let activeSection = null;
+  if (['entryCard', 'registerCard', 'loginCard', 'legacyLoginCard'].includes(cardId)) {
+    activeSection = 'home';
+  } else if (['levelDeptCard', 'courseCard', 'materialsCard', 'courseworkCard'].includes(cardId)) {
+    activeSection = 'courses';
+  } else if (cardId === 'browseMaterialsCard') {
+    activeSection = 'browse';
+  } else if (cardId === 'savedOfflineCard') {
+    activeSection = 'saved';
+  }
+
+  document.querySelectorAll('[data-mobile-section]').forEach((button) => {
+    if (button.dataset.mobileSection === activeSection) {
+      button.setAttribute('aria-current', 'page');
+    } else {
+      button.removeAttribute('aria-current');
+    }
+  });
 }
 
 function togglePasswordVisibility(inputId, button) {
@@ -1560,6 +1604,284 @@ async function signOutStudent() {
   }
 }
 
+function studentWorkElement(tag, className = '', text = '') {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text) element.textContent = text;
+  return element;
+}
+
+function setStudentWorkStatus(message, type = '') {
+  const status = document.getElementById('studentWorkStatus');
+  status.className = `status-msg${type ? ` ${type}` : ''}`;
+  status.textContent = message;
+}
+
+async function loadStudentWork() {
+  if (!currentUser) {
+    setStudentWorkStatus('Sign in with a student account to view assignments and tests.', 'error');
+    return;
+  }
+  const list = document.getElementById('studentWorkList');
+  setStudentWorkStatus('Loading your course work...');
+  try {
+    const response = await fetch('/api/student/work');
+    const data = await readApiResponse(response);
+    if (!response.ok) throw new Error(data.error || 'Could not load assignments and tests.');
+    renderStudentWork(data);
+    setStudentWorkStatus('');
+  } catch (error) {
+    setStudentWorkStatus(error.message || 'Could not load assignments and tests.', 'error');
+    list.replaceChildren();
+  }
+}
+
+function renderStudentWork(work) {
+  const list = document.getElementById('studentWorkList');
+  list.replaceChildren();
+  const materialsSection = studentWorkElement('section', 'student-work-section');
+  materialsSection.append(studentWorkElement('h3', '', 'Teacher course PDFs'));
+  if (!work.materials.length) {
+    materialsSection.append(studentWorkElement('p', 'card-subtitle', 'No teacher course PDFs are available yet.'));
+  } else {
+    work.materials.forEach((material) => {
+      const item = studentWorkElement('p', 'material-item');
+      item.append(studentWorkElement('strong', '', `${material.courseCode}: ${material.title} `));
+      const link = studentWorkElement('a', 'material-link', 'Open PDF');
+      link.href = material.fileUrl;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      item.append(link);
+      materialsSection.append(item);
+    });
+  }
+  list.append(materialsSection);
+
+  const assignmentsSection = studentWorkElement('section', 'student-work-section');
+  assignmentsSection.append(studentWorkElement('h3', '', 'Assignments'));
+  assignmentsSection.append(studentWorkElement('p', 'card-subtitle', 'Late submissions are accepted and marked late for the teacher.'));
+  if (!work.assignments.length) {
+    assignmentsSection.append(studentWorkElement('p', 'card-subtitle', 'No assignments have been published yet.'));
+  }
+  work.assignments.forEach((assignment) => {
+    const item = studentWorkElement('article', 'material-item student-work-item');
+    item.append(studentWorkElement('h4', '', assignment.title));
+    item.append(studentWorkElement('p', 'card-subtitle', `${assignment.courseCode} · Due ${new Date(assignment.deadline).toLocaleString()} · ${assignment.maxMarks} marks`));
+    if (assignment.instructions) item.append(studentWorkElement('p', 'student-work-instructions', assignment.instructions));
+    const submission = work.submissions.find((record) => record.assignmentId === assignment.id);
+    if (submission) {
+      item.append(studentWorkElement('p', 'status-msg success', `Submitted ${new Date(submission.submittedAt).toLocaleString()}${submission.late ? ' (late)' : ''}.`));
+      if (submission.grade !== null && submission.grade !== undefined) {
+        item.append(studentWorkElement('p', '', `Mark: ${submission.grade} / ${assignment.maxMarks}`));
+        if (submission.feedback) item.append(studentWorkElement('p', 'student-work-instructions', `Teacher feedback: ${submission.feedback}`));
+      } else {
+        item.append(studentWorkElement('p', 'card-subtitle', 'Your submission is waiting to be graded.'));
+      }
+    } else {
+      const form = document.createElement('form');
+      form.className = 'student-assignment-form';
+      const label = studentWorkElement('label', '', 'Upload your assignment as a PDF (max 20 MB)');
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'application/pdf,.pdf';
+      fileInput.required = true;
+      label.append(fileInput);
+      form.append(label);
+      const submit = studentWorkElement('button', 'btn', 'Submit assignment PDF');
+      submit.type = 'submit';
+      form.append(submit);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        void submitStudentAssignment(assignment.id, fileInput, submit);
+      });
+      item.append(form);
+    }
+    assignmentsSection.append(item);
+  });
+  list.append(assignmentsSection);
+
+  const testsSection = studentWorkElement('section', 'student-work-section');
+  testsSection.append(studentWorkElement('h3', '', 'Timed tests'));
+  if (!work.tests.length) {
+    testsSection.append(studentWorkElement('p', 'card-subtitle', 'No tests have been published yet.'));
+  }
+  work.tests.forEach((test) => {
+    const item = studentWorkElement('article', 'material-item student-work-item');
+    item.append(studentWorkElement('h4', '', test.title));
+    item.append(studentWorkElement('p', 'card-subtitle', `${test.courseCode} · ${test.questionCount} questions · ${test.durationMinutes} minutes`));
+    const attempt = work.attempts.find((record) => record.testId === test.id);
+    if (attempt && attempt.status !== 'in-progress') {
+      item.append(studentWorkElement('p', 'status-msg success', attempt.status === 'submitted'
+        ? `Completed: ${attempt.score} / ${attempt.questionCount} correct.`
+        : 'Time expired. This test attempt is closed.'));
+    } else {
+      const button = studentWorkElement('button', 'btn', attempt ? 'Resume timed test' : 'Start timed test');
+      button.type = 'button';
+      button.addEventListener('click', () => void startStudentTest(test.id));
+      item.append(button);
+    }
+    testsSection.append(item);
+  });
+  list.append(testsSection);
+}
+
+async function submitStudentAssignment(assignmentId, fileInput, button) {
+  const file = fileInput.files[0];
+  if (!file) return;
+  const formData = new FormData();
+  formData.set('pdfFile', file);
+  button.disabled = true;
+  setStudentWorkStatus('Uploading your assignment...');
+  try {
+    const response = await fetch(`/api/student/assignments/${encodeURIComponent(assignmentId)}/submissions`, {
+      method: 'POST',
+      body: formData
+    });
+    const data = await readApiResponse(response);
+    if (!response.ok) throw new Error(data.error || 'Could not submit the assignment.');
+    setStudentWorkStatus(data.submission.late ? 'Assignment submitted and marked late.' : 'Assignment submitted successfully.', 'success');
+    await loadStudentWork();
+  } catch (error) {
+    setStudentWorkStatus(error.message || 'Could not submit the assignment.', 'error');
+    button.disabled = false;
+  }
+}
+
+async function startStudentTest(testId) {
+  setStudentWorkStatus('Opening timed test...');
+  try {
+    const response = await fetch(`/api/student/tests/${encodeURIComponent(testId)}/start`, { method: 'POST' });
+    const data = await readApiResponse(response);
+    if (!response.ok) throw new Error(data.error || 'Could not start this test.');
+    renderStudentTest(data.test, data.attempt);
+    setStudentWorkStatus('');
+  } catch (error) {
+    setStudentWorkStatus(error.message || 'Could not start this test.', 'error');
+    if (error.message.includes('already completed') || error.message.includes('expired')) {
+      await loadStudentWork();
+    }
+  }
+}
+
+function renderStudentTest(test, attempt) {
+  if (activeStudentTestTimer) window.clearInterval(activeStudentTestTimer);
+  const list = document.getElementById('studentWorkList');
+  list.replaceChildren();
+  const panel = studentWorkElement('section', 'student-work-section');
+  panel.append(studentWorkElement('h3', '', test.title));
+  const timer = studentWorkElement('p', 'status-msg', '');
+  timer.setAttribute('aria-live', 'polite');
+  panel.append(timer);
+  panel.append(studentWorkElement('p', 'card-subtitle', 'Your answers are graded automatically when you submit. The timer is enforced by the server.'));
+  const form = document.createElement('form');
+  form.id = 'activeStudentTestForm';
+  const savedAnswersKey = `alqalam.test.answers.${attempt.id}`;
+  let savedAnswers = {};
+  try {
+    const stored = JSON.parse(localStorage.getItem(savedAnswersKey) || '{}');
+    if (stored && typeof stored === 'object' && !Array.isArray(stored)) savedAnswers = stored;
+  } catch (error) {
+    console.warn('Could not restore saved test answers.', error);
+  }
+
+  test.questions.forEach((question, questionIndex) => {
+    const fieldset = studentWorkElement('fieldset', 'student-test-question');
+    fieldset.append(studentWorkElement('legend', '', `${questionIndex + 1}. ${question.prompt}`));
+    question.options.forEach((optionText, optionIndex) => {
+      const label = studentWorkElement('label', 'student-test-option');
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = `test-answer-${questionIndex}`;
+      input.value = String(optionIndex);
+      input.checked = Number(savedAnswers[questionIndex]) === optionIndex;
+      input.addEventListener('change', () => {
+        savedAnswers[questionIndex] = optionIndex;
+        try {
+          localStorage.setItem(savedAnswersKey, JSON.stringify(savedAnswers));
+        } catch (error) {
+          console.warn('Could not save test answers on this device.', error);
+        }
+      });
+      label.append(input, document.createTextNode(` ${optionText}`));
+      fieldset.append(label);
+    });
+    form.append(fieldset);
+  });
+  const submit = studentWorkElement('button', 'btn', 'Submit test');
+  submit.type = 'submit';
+  form.append(submit);
+  let isSubmitting = false;
+  const submitTest = async () => {
+    if (isSubmitting) return;
+    isSubmitting = true;
+    submit.disabled = true;
+    const answers = test.questions.map((_, index) => {
+      const selected = form.querySelector(`input[name="test-answer-${index}"]:checked`);
+      return selected ? Number(selected.value) : null;
+    });
+    try {
+      const response = await fetch(`/api/student/tests/${encodeURIComponent(test.id)}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answers })
+      });
+      const data = await readApiResponse(response);
+      if (!response.ok) throw new Error(data.error || 'Could not submit this test.');
+      try {
+        localStorage.removeItem(savedAnswersKey);
+      } catch (error) {
+        console.warn('Could not clear saved test answers.', error);
+      }
+      if (activeStudentTestTimer) window.clearInterval(activeStudentTestTimer);
+      list.replaceChildren();
+      const result = studentWorkElement('section', 'student-work-section');
+      result.append(studentWorkElement('h3', '', 'Test submitted'));
+      result.append(studentWorkElement('p', 'status-msg success', `Score: ${data.attempt.score} / ${data.attempt.questionCount} correct.`));
+      const back = studentWorkElement('button', 'btn btn-secondary', 'Back to assignments and tests');
+      back.type = 'button';
+      back.addEventListener('click', () => void loadStudentWork());
+      result.append(back);
+      list.append(result);
+    } catch (error) {
+      setStudentWorkStatus(error.message || 'Could not submit this test.', 'error');
+      if (error.message.includes('time has expired')) {
+        if (activeStudentTestTimer) window.clearInterval(activeStudentTestTimer);
+        await loadStudentWork();
+      } else {
+        isSubmitting = false;
+        submit.disabled = false;
+      }
+    }
+  };
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submitTest();
+  });
+  panel.append(form);
+  const back = studentWorkElement('button', 'btn btn-secondary', 'Back to assignments and tests');
+  back.type = 'button';
+  back.addEventListener('click', () => {
+    if (activeStudentTestTimer) window.clearInterval(activeStudentTestTimer);
+    void loadStudentWork();
+  });
+  panel.append(back);
+  list.append(panel);
+
+  const updateTimer = () => {
+    const remaining = Math.max(0, Date.parse(attempt.expiresAt) - Date.now());
+    const totalSeconds = Math.ceil(remaining / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    timer.textContent = `Time remaining: ${minutes}:${String(seconds).padStart(2, '0')}`;
+    if (remaining <= 0) {
+      window.clearInterval(activeStudentTestTimer);
+      void submitTest();
+    }
+  };
+  updateTimer();
+  activeStudentTestTimer = window.setInterval(updateTimer, 1000);
+}
+
 function loadCoursesForSelection() {
   chosenLevel = document.getElementById('levelSelect').value;
   chosenDept = document.getElementById('deptSelect').value;
@@ -1595,11 +1917,553 @@ function selectCourse(courseCode) {
   void loadCourseMaterials();
 }
 
+function openOfflinePdfDatabase() {
+  if (!('indexedDB' in window)) {
+    return Promise.reject(new Error('Offline PDF details are not supported by this browser.'));
+  }
+
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('alqalam-hub-offline-library', 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains('pdfs')) {
+        database.createObjectStore('pdfs', { keyPath: 'fileUrl' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open offline storage.'));
+  });
+}
+
+function runOfflinePdfTransaction(mode, createRequest) {
+  return openOfflinePdfDatabase().then((database) => new Promise((resolve, reject) => {
+    let transaction;
+    let result;
+    let settled = false;
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      database.close();
+      reject(error);
+    };
+
+    try {
+      transaction = database.transaction('pdfs', mode);
+      const request = createRequest(transaction.objectStore('pdfs'));
+      if (request) {
+        request.onsuccess = () => {
+          result = request.result;
+        };
+        request.onerror = () => {
+          fail(request.error || new Error('Could not update offline storage.'));
+        };
+      }
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        database.close();
+        resolve(result);
+      };
+      transaction.onerror = () => {
+        fail(transaction.error || new Error('Offline storage transaction failed.'));
+      };
+      transaction.onabort = () => {
+        fail(transaction.error || new Error('Offline storage transaction was canceled.'));
+      };
+    } catch (error) {
+      fail(error);
+    }
+  }));
+}
+
+function getOfflinePdfRecords() {
+  return runOfflinePdfTransaction('readonly', (store) => store.getAll());
+}
+
+function getOfflinePdfRecord(fileUrl) {
+  return runOfflinePdfTransaction('readonly', (store) => store.get(fileUrl));
+}
+
+function putOfflinePdfRecord(record) {
+  return runOfflinePdfTransaction('readwrite', (store) => store.put(record));
+}
+
+function deleteOfflinePdfRecord(fileUrl) {
+  return runOfflinePdfTransaction('readwrite', (store) => store.delete(fileUrl));
+}
+
+function getMaterialFileUrl(fileUrl) {
+  let url;
+  try {
+    url = new URL(String(fileUrl || ''), window.location.origin);
+  } catch {
+    throw new Error('This PDF has an invalid download link.');
+  }
+
+  const isMaterialPath = /^\/api\/materials\/[^/]+\/file$/.test(url.pathname)
+    || /^\/uploads\/[^/]+\.pdf$/i.test(url.pathname);
+  if (url.origin !== window.location.origin || !isMaterialPath) {
+    throw new Error('This PDF is not available from the Al-Qalam Hub.');
+  }
+  return url.href;
+}
+
+function getMaterialCacheKey(fileUrl) {
+  const url = new URL(fileUrl, window.location.origin);
+  return `${url.origin}${url.pathname}`;
+}
+
+function getMaterialDownloadUrl(fileUrl) {
+  const url = new URL(fileUrl, window.location.origin);
+  url.searchParams.set('download', '1');
+  return url.href;
+}
+
+function getMaterialDownloadName(title) {
+  const safeTitle = String(title || 'course-material')
+    .replace(/[\\/:*?"<>|]/g, '-')
+    .replace(/[\u0000-\u001f]/g, '')
+    .replace(/\.pdf$/i, '')
+    .trim()
+    .slice(0, 100);
+  return `${safeTitle || 'course-material'}.pdf`;
+}
+
+function getMaterialType(value) {
+  const type = String(value || 'Other').trim();
+  return materialTypeOptions.includes(type) ? type : 'Other';
+}
+
+function formatFileSize(byteCount) {
+  const bytes = Number(byteCount);
+  if (!Number.isFinite(bytes) || bytes < 0) return 'Size unavailable';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function createMaterialBadge(text) {
+  const badge = document.createElement('span');
+  badge.className = 'material-badge';
+  badge.textContent = text;
+  return badge;
+}
+
+async function updateFileSizeBadge(badge, material, fileUrl) {
+  const sizeBytes = Number(material.sizeBytes);
+  const hasSize = material.sizeBytes !== undefined
+    && material.sizeBytes !== null
+    && material.sizeBytes !== ''
+    && Number.isFinite(sizeBytes)
+    && sizeBytes >= 0;
+  if (hasSize) {
+    badge.textContent = formatFileSize(sizeBytes);
+    return;
+  }
+
+  badge.textContent = 'Checking size...';
+  try {
+    const response = await fetch(fileUrl, { method: 'HEAD', credentials: 'same-origin' });
+    const contentLength = Number(response.headers.get('content-length'));
+    if (!response.ok || !Number.isFinite(contentLength) || contentLength < 0) {
+      throw new Error('The PDF size is not available.');
+    }
+    badge.textContent = formatFileSize(contentLength);
+  } catch (error) {
+    badge.textContent = 'Size unavailable';
+    console.warn('Could not read the PDF file size.', error);
+  }
+}
+
+function appendMaterialBadges(details, material, fileUrl) {
+  const badges = document.createElement('div');
+  badges.className = 'material-badges';
+  const courseDetails = [material.courseCode, material.level].filter(Boolean).join(' · ');
+  if (courseDetails) badges.append(createMaterialBadge(String(courseDetails)));
+  badges.append(createMaterialBadge(getMaterialType(material.materialType)));
+  const sizeBadge = createMaterialBadge('');
+  badges.append(sizeBadge);
+  void updateFileSizeBadge(sizeBadge, material, fileUrl);
+  details.append(badges);
+}
+
+async function shareMaterial(material, fileUrl, statusEl) {
+  if (!navigator.share) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = 'Sharing is not supported by this browser.';
+    return;
+  }
+
+  try {
+    const course = String(material.courseCode || chosenCourse || 'Al-Qalam Hub');
+    await navigator.share({
+      title: String(material.title || 'Course material'),
+      text: `${course} PDF from Al-Qalam Hub`,
+      url: fileUrl
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = 'Could not share this PDF.';
+    console.error('Could not share a course PDF.', error);
+  }
+}
+
+async function openOfflinePdfCache() {
+  if (!('caches' in window) || !('serviceWorker' in navigator) || !('indexedDB' in window)) {
+    throw new Error('Offline PDF saving is not supported by this browser.');
+  }
+
+  const registration = await offlineWorkerRegistrationPromise;
+  if (!registration) {
+    throw new Error('Offline support could not start. Try reloading the hub.');
+  }
+  await navigator.serviceWorker.ready;
+  return caches.open(offlinePdfCacheName);
+}
+
+function setOfflineButtonState(button, isSaved) {
+  button.dataset.saved = String(isSaved);
+  button.setAttribute('aria-pressed', String(isSaved));
+  button.textContent = isSaved ? 'Saved offline' : 'Save offline';
+}
+
+async function updateOfflineButtonState(button, fileUrl) {
+  try {
+    const cache = await openOfflinePdfCache();
+    const cacheKey = getMaterialCacheKey(fileUrl);
+    const [savedPdf, record] = await Promise.all([
+      cache.match(new Request(cacheKey)),
+      getOfflinePdfRecord(cacheKey)
+    ]);
+    setOfflineButtonState(button, Boolean(savedPdf && record));
+  } catch (error) {
+    console.error('Could not check this PDF’s offline status.', error);
+  }
+}
+
+function createMaterialItem(material, statusEl = document.getElementById('materialsStatus')) {
+  const fileUrl = getMaterialFileUrl(material.fileUrl);
+  const titleText = String(material.title || 'Course material');
+  const item = document.createElement('div');
+  item.className = 'material-item';
+
+  const details = document.createElement('div');
+  const title = document.createElement('strong');
+  title.textContent = titleText;
+  const uploader = document.createElement('span');
+  uploader.className = 'material-uploader';
+  uploader.textContent = `Uploaded by: ${String(material.uploadedBy || 'Class representative')}`;
+  details.append(title, document.createElement('br'), uploader);
+  appendMaterialBadges(details, material, fileUrl);
+
+  const actions = document.createElement('div');
+  actions.className = 'material-actions';
+
+  const openLink = document.createElement('a');
+  openLink.className = 'material-action';
+  openLink.href = fileUrl;
+  openLink.target = '_blank';
+  openLink.rel = 'noopener noreferrer';
+  openLink.textContent = 'Open PDF';
+
+  const downloadLink = document.createElement('a');
+  downloadLink.className = 'material-action';
+  downloadLink.href = getMaterialDownloadUrl(fileUrl);
+  downloadLink.download = getMaterialDownloadName(titleText);
+  downloadLink.textContent = 'Download PDF';
+
+  const shareButton = document.createElement('button');
+  shareButton.type = 'button';
+  shareButton.className = 'material-action';
+  shareButton.textContent = 'Share';
+  shareButton.addEventListener('click', () => {
+    void shareMaterial(material, fileUrl, statusEl);
+  });
+
+  const saveButton = document.createElement('button');
+  saveButton.type = 'button';
+  saveButton.className = 'material-action material-action-primary';
+  saveButton.setAttribute('aria-pressed', 'false');
+  saveButton.textContent = 'Save offline';
+  saveButton.addEventListener('click', () => {
+    void toggleMaterialOffline(material, fileUrl, saveButton, statusEl);
+  });
+  void updateOfflineButtonState(saveButton, fileUrl);
+
+  actions.append(openLink, downloadLink, shareButton, saveButton);
+  item.append(details, actions);
+  return item;
+}
+
+function createSavedOfflineItem(record) {
+  const fileUrl = getMaterialFileUrl(record.fileUrl);
+  const item = document.createElement('div');
+  item.className = 'material-item';
+
+  const details = document.createElement('div');
+  const title = document.createElement('strong');
+  title.textContent = record.title;
+  const course = document.createElement('span');
+  course.className = 'material-uploader';
+  course.textContent = `Course: ${String(record.courseCode || 'Course material')}`;
+  details.append(title, document.createElement('br'), course);
+  appendMaterialBadges(details, record, fileUrl);
+
+  const actions = document.createElement('div');
+  actions.className = 'material-actions';
+
+  const openLink = document.createElement('a');
+  openLink.className = 'material-action';
+  openLink.href = fileUrl;
+  openLink.target = '_blank';
+  openLink.rel = 'noopener noreferrer';
+  openLink.textContent = 'Open PDF';
+
+  const downloadLink = document.createElement('a');
+  downloadLink.className = 'material-action';
+  downloadLink.href = getMaterialDownloadUrl(fileUrl);
+  downloadLink.download = getMaterialDownloadName(record.title);
+  downloadLink.textContent = 'Download PDF';
+
+  const shareButton = document.createElement('button');
+  shareButton.type = 'button';
+  shareButton.className = 'material-action';
+  shareButton.textContent = 'Share';
+  shareButton.addEventListener('click', () => {
+    void shareMaterial(record, fileUrl, document.getElementById('savedOfflineStatus'));
+  });
+
+  const removeButton = document.createElement('button');
+  removeButton.type = 'button';
+  removeButton.className = 'material-action';
+  removeButton.textContent = 'Remove saved copy';
+  removeButton.addEventListener('click', () => {
+    void removeOfflinePdf(record.fileUrl, removeButton);
+  });
+
+  actions.append(openLink, downloadLink, shareButton, removeButton);
+  item.append(details, actions);
+  return item;
+}
+
+async function toggleMaterialOffline(
+  material,
+  fileUrl,
+  button,
+  statusEl = document.getElementById('materialsStatus')
+) {
+  const cacheKey = getMaterialCacheKey(fileUrl);
+  const isSaved = button.dataset.saved === 'true';
+  const title = String(material.title || 'Course material');
+  button.disabled = true;
+  button.textContent = isSaved ? 'Removing...' : 'Saving...';
+  statusEl.className = 'status-msg';
+  statusEl.textContent = isSaved ? 'Removing the saved copy...' : 'Downloading PDF for offline use...';
+
+  try {
+    const cache = await openOfflinePdfCache();
+    if (isSaved) {
+      await deleteOfflinePdfRecord(cacheKey);
+      await cache.delete(new Request(cacheKey));
+      setOfflineButtonState(button, false);
+      statusEl.className = 'status-msg success';
+      statusEl.textContent = `${title} was removed from offline storage.`;
+      return;
+    }
+
+    const response = await fetch(fileUrl, { credentials: 'same-origin' });
+    if (!response.ok) {
+      throw new Error(`Could not download this PDF (HTTP ${response.status}).`);
+    }
+    if (!(response.headers.get('content-type') || '').toLowerCase().includes('pdf')) {
+      throw new Error('The server did not return a PDF file.');
+    }
+
+    await cache.put(new Request(cacheKey), response.clone());
+    const record = {
+      fileUrl: cacheKey,
+      title,
+      courseCode: String(material.courseCode || chosenCourse || ''),
+      department: String(material.department || chosenDept || ''),
+      level: String(material.level || chosenLevel || ''),
+      materialType: getMaterialType(material.materialType),
+      sizeBytes: material.sizeBytes === undefined ? null : material.sizeBytes,
+      uploadedBy: String(material.uploadedBy || ''),
+      savedAt: new Date().toISOString()
+    };
+    try {
+      await putOfflinePdfRecord(record);
+    } catch (error) {
+      await cache.delete(new Request(cacheKey));
+      throw error;
+    }
+
+    setOfflineButtonState(button, true);
+    statusEl.className = 'status-msg success';
+    statusEl.textContent = `${title} is saved on this device for offline reading.`;
+  } catch (error) {
+    setOfflineButtonState(button, isSaved);
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = error.message || 'Could not save this PDF for offline use.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function removeOfflinePdf(fileUrl, button) {
+  const statusEl = document.getElementById('savedOfflineStatus');
+  button.disabled = true;
+  button.textContent = 'Removing...';
+  try {
+    const cache = await openOfflinePdfCache();
+    const cacheKey = getMaterialCacheKey(getMaterialFileUrl(fileUrl));
+    await deleteOfflinePdfRecord(cacheKey);
+    await cache.delete(new Request(cacheKey));
+    await renderSavedOfflinePdfs();
+  } catch (error) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = error.message || 'Could not remove this offline PDF.';
+    button.disabled = false;
+    button.textContent = 'Remove saved copy';
+  }
+}
+
+async function renderSavedOfflinePdfs() {
+  const statusEl = document.getElementById('savedOfflineStatus');
+  const listEl = document.getElementById('savedOfflinePdfList');
+  listEl.replaceChildren();
+  statusEl.className = 'status-msg';
+  statusEl.textContent = 'Checking saved PDFs...';
+
+  try {
+    const cache = await openOfflinePdfCache();
+    const records = await getOfflinePdfRecords();
+    const availableRecords = [];
+    for (const record of records) {
+      try {
+        const fileUrl = getMaterialFileUrl(record.fileUrl);
+        const cacheKey = getMaterialCacheKey(fileUrl);
+        if (await cache.match(new Request(cacheKey))) {
+          availableRecords.push({ ...record, fileUrl });
+        }
+      } catch (error) {
+        console.warn('Skipping an invalid or unavailable saved PDF entry.', error);
+      }
+    }
+
+    if (!availableRecords.length) {
+      statusEl.textContent = '';
+      const emptyMessage = document.createElement('p');
+      emptyMessage.className = 'offline-empty';
+      emptyMessage.textContent = records.length
+        ? 'No saved copies are available on this device. Reconnect and save the PDFs again.'
+        : 'No PDFs saved yet. While online, open a course and choose Save offline.';
+      listEl.append(emptyMessage);
+      return;
+    }
+
+    availableRecords.forEach((record) => {
+      listEl.append(createSavedOfflineItem(record));
+    });
+    statusEl.className = 'status-msg success';
+    statusEl.textContent = `${availableRecords.length} PDF${availableRecords.length === 1 ? '' : 's'} ready offline.`;
+  } catch (error) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = error.message || 'Could not open the offline PDF library.';
+  }
+}
+
+function renderMaterialSkeletons(container, count = 3) {
+  container.replaceChildren();
+  container.classList.add('skeleton-list');
+  container.setAttribute('aria-busy', 'true');
+  for (let index = 0; index < count; index += 1) {
+    const row = document.createElement('div');
+    row.className = 'skeleton-material';
+    row.setAttribute('aria-hidden', 'true');
+    ['wide', 'medium', 'short'].forEach((width) => {
+      const line = document.createElement('span');
+      line.className = `skeleton-line ${width}`;
+      row.append(line);
+    });
+    container.append(row);
+  }
+}
+
+function clearMaterialSkeletons(container) {
+  container.classList.remove('skeleton-list');
+  container.removeAttribute('aria-busy');
+}
+
+async function loadBrowseMaterials() {
+  const statusEl = document.getElementById('browseMaterialsStatus');
+  const listEl = document.getElementById('browseMaterialsList');
+  if (browseMaterialsCache) {
+    renderBrowseMaterials();
+    return;
+  }
+
+  statusEl.className = 'status-msg';
+  statusEl.textContent = 'Loading course materials...';
+  renderMaterialSkeletons(listEl, 4);
+  try {
+    const response = await fetch('/api/materials');
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Could not load course materials.');
+    }
+    if (!Array.isArray(data.materials)) {
+      throw new Error('The server returned an invalid materials list.');
+    }
+    browseMaterialsCache = data.materials;
+    clearMaterialSkeletons(listEl);
+    renderBrowseMaterials();
+  } catch (error) {
+    clearMaterialSkeletons(listEl);
+    listEl.replaceChildren();
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = error.message || 'Could not load course materials.';
+  }
+}
+
+function renderBrowseMaterials() {
+  if (!browseMaterialsCache) return;
+  const statusEl = document.getElementById('browseMaterialsStatus');
+  const listEl = document.getElementById('browseMaterialsList');
+  const courseQuery = document.getElementById('browseCourseFilter').value.trim().toLowerCase();
+  const levelFilter = document.getElementById('browseLevelFilter').value;
+  const typeFilter = document.getElementById('browseTypeFilter').value;
+  const filtered = browseMaterialsCache.filter((material) => (
+    String(material.courseCode || '').toLowerCase().includes(courseQuery)
+    && (!levelFilter || String(material.level || '') === levelFilter)
+    && (!typeFilter || getMaterialType(material.materialType) === typeFilter)
+  ));
+
+  listEl.replaceChildren();
+  if (!filtered.length) {
+    const emptyMessage = document.createElement('p');
+    emptyMessage.className = 'offline-empty';
+    emptyMessage.textContent = browseMaterialsCache.length
+      ? 'No materials match those filters.'
+      : 'No course materials have been uploaded yet.';
+    listEl.append(emptyMessage);
+  } else {
+    filtered.forEach((material) => {
+      listEl.append(createMaterialItem(material, statusEl));
+    });
+  }
+
+  statusEl.className = 'status-msg';
+  statusEl.textContent = `${filtered.length} material${filtered.length === 1 ? '' : 's'} shown.`;
+}
+
 async function loadCourseMaterials() {
   const statusEl = document.getElementById('materialsStatus');
   const pdfsBox = document.getElementById('availablePdfsBox');
   statusEl.className = 'status-msg';
   statusEl.textContent = `Loading materials for ${chosenCourse}...`;
+  renderMaterialSkeletons(pdfsBox, 3);
 
   try {
     const query = new URLSearchParams({
@@ -1613,28 +2477,26 @@ async function loadCourseMaterials() {
       throw new Error(data.error || 'Could not load course materials.');
     }
     const list = data.materials || [];
+    clearMaterialSkeletons(pdfsBox);
+    pdfsBox.replaceChildren();
 
     if (!list.length) {
-      pdfsBox.innerHTML = '<p class="card-subtitle">No PDF uploaded yet for this course by a class rep.</p>';
+      const emptyMessage = document.createElement('p');
+      emptyMessage.className = 'card-subtitle';
+      emptyMessage.textContent = 'No PDF uploaded yet for this course by a class rep.';
+      pdfsBox.append(emptyMessage);
       statusEl.textContent = '';
       return;
     }
 
-    pdfsBox.innerHTML = list
-      .map(
-        (m) => `
-        <div class="material-item">
-          <div>
-            <strong>${m.title}</strong><br />
-            <span style="color:#666; font-size:12px;">Uploaded by: ${m.uploadedBy}</span>
-          </div>
-          <a href="${m.fileUrl}" target="_blank" rel="noopener noreferrer">Open PDF</a>
-        </div>`
-      )
-      .join('');
+    list.forEach((material) => {
+      pdfsBox.append(createMaterialItem(material));
+    });
     statusEl.className = 'status-msg success';
     statusEl.textContent = `Loaded ${list.length} material${list.length === 1 ? '' : 's'}.`;
   } catch (error) {
+    clearMaterialSkeletons(pdfsBox);
+    pdfsBox.replaceChildren();
     statusEl.className = 'status-msg error';
     statusEl.textContent = error.message || 'Could not load course materials.';
   }
@@ -1658,6 +2520,7 @@ async function uploadRepPdf() {
   const formData = new FormData();
   formData.append('courseCode', document.getElementById('repCourseSelect').value);
   formData.append('title', document.getElementById('repTitleInput').value);
+  formData.append('materialType', document.getElementById('repMaterialType').value);
   formData.append('pdfFile', fileInput.files[0]);
 
   statusEl.className = 'status-msg';
@@ -1674,6 +2537,7 @@ async function uploadRepPdf() {
       statusEl.textContent = data.error || 'Upload failed.';
       return;
     }
+    browseMaterialsCache = null;
     statusEl.className = 'status-msg success';
     statusEl.textContent = `Uploaded "${data.material.title}" successfully!`;
     fileInput.value = '';
@@ -1684,14 +2548,72 @@ async function uploadRepPdf() {
   }
 }
 
+const studentThemeKey = 'alqalam.student.theme.v1';
+
+function applyStudentTheme(theme) {
+  const isDark = theme === 'dark';
+  document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+  const toggle = document.getElementById('themeToggle');
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = isDark ? '#0b2117' : '#123c2a';
+  if (!toggle) return;
+
+  toggle.setAttribute('aria-pressed', String(isDark));
+  toggle.setAttribute('aria-label', isDark ? 'Enable light mode' : 'Enable dark mode');
+  toggle.title = isDark ? 'Enable light mode' : 'Enable dark mode';
+  toggle.innerHTML = isDark
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 15.2A8.3 8.3 0 0 1 8.8 3.8 8.5 8.5 0 1 0 20.2 15.2Z"></path></svg>';
+}
+
+function initializeStudentTheme() {
+  let savedTheme = null;
+  try {
+    savedTheme = localStorage.getItem(studentThemeKey);
+  } catch (error) {
+    console.warn('Could not read the theme preference.', error);
+  }
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const theme = savedTheme === 'dark' || savedTheme === 'light'
+    ? savedTheme
+    : (prefersDark ? 'dark' : 'light');
+
+  applyStudentTheme(theme);
+  document.getElementById('themeToggle').addEventListener('click', () => {
+    const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyStudentTheme(nextTheme);
+    try {
+      localStorage.setItem(studentThemeKey, nextTheme);
+      document.getElementById('themeStatus').textContent = '';
+    } catch (error) {
+      console.error('Could not save the theme preference.', error);
+      document.getElementById('themeStatus').textContent = 'Theme changed for this visit but could not be saved on this device.';
+    }
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   populateDropdowns();
+  initializeStudentTheme();
+  updateMobileNavigation('entryCard');
   document.getElementById('loginEmailInput').addEventListener('input', () => {
     renderRememberedStudentEmails();
   });
   document.getElementById('loginEmailInput').addEventListener('focus', () => {
     renderRememberedStudentEmails();
   });
+  document.querySelectorAll('[data-mobile-section]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const section = button.dataset.mobileSection;
+      if (section === 'home') showCard('entryCard');
+      if (section === 'courses') showCard(currentUser ? 'levelDeptCard' : 'loginCard');
+      if (section === 'browse') showCard('browseMaterialsCard');
+      if (section === 'saved') showCard('savedOfflineCard');
+    });
+  });
+  document.getElementById('browseCourseFilter').addEventListener('input', renderBrowseMaterials);
+  document.getElementById('browseLevelFilter').addEventListener('change', renderBrowseMaterials);
+  document.getElementById('browseTypeFilter').addEventListener('change', renderBrowseMaterials);
   void restoreStudentSession();
 });
 
