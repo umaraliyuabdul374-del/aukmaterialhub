@@ -258,7 +258,7 @@ function renderInvitations() {
   if (!matching.length) {
     const row = document.createElement('tr');
     const cell = document.createElement('td');
-    cell.colSpan = 6;
+    cell.colSpan = 7;
     cell.className = 'table-empty';
     cell.textContent = query ? 'No invitations match your search.' : 'No pending invitations. Create an invitation to get started.';
     row.append(cell);
@@ -310,7 +310,8 @@ function renderTeacherInvitations() {
   const query = teacherInvitationSearch.value.trim().toLowerCase();
   const matching = teacherInvitations.filter((invitation) => [
     invitation.name,
-    invitation.email
+    invitation.email,
+    invitation.phone
   ].some((value) => String(value || '').toLowerCase().includes(query)));
 
   teacherInvitationRows.replaceChildren();
@@ -334,7 +335,7 @@ function renderTeacherInvitations() {
 
   for (const invitation of matching) {
     const row = document.createElement('tr');
-    row.append(makeCell(invitation.name), makeCell(invitation.email));
+    row.append(makeCell(invitation.name), makeCell(invitation.email), makeCell(invitation.phone));
     const status = document.createElement('td');
     const badge = document.createElement('span');
     badge.className = 'status-pill';
@@ -585,12 +586,13 @@ teacherInviteForm.addEventListener('submit', async (event) => {
   sendTeacherInviteButton.disabled = true;
   setStatus(teacherInviteStatus, 'Sending a secure teacher invitation...');
   try {
-    await adminRequest('/api/admin/teacher-invites', {
+    const result = await adminRequest('/api/admin/teacher-invites', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: document.getElementById('teacherInviteEmail').value,
         name: document.getElementById('teacherInviteName').value,
+        phone: document.getElementById('teacherInvitePhone').value,
         message: document.getElementById('teacherInviteMessage').value
       })
     });
@@ -599,7 +601,7 @@ teacherInviteForm.addEventListener('submit', async (event) => {
     document.body.style.overflow = '';
     showView('teacher-invitations');
     await refreshWorkspace();
-    setStatus(teacherPendingStatus, 'Teacher invitation email sent. Its activation link expires in 24 hours.', 'success');
+    setStatus(teacherPendingStatus, teacherInviteDeliveryMessage(result.delivery), result.delivery.email && result.delivery.sms ? 'success' : 'error');
   } catch (error) {
     setStatus(teacherInviteStatus, error.message || 'Could not send the teacher invitation.', 'error');
   } finally {
@@ -652,11 +654,11 @@ teacherInvitationRows.addEventListener('click', async (event) => {
   setStatus(teacherPendingStatus, action === 'resend' ? 'Sending a fresh teacher invitation...' : 'Revoking teacher invitation...');
   try {
     if (action === 'resend') {
-      await adminRequest(`/api/admin/teacher-invites/${encodeURIComponent(inviteId)}/resend`, {
+      const result = await adminRequest(`/api/admin/teacher-invites/${encodeURIComponent(inviteId)}/resend`, {
         method: 'POST'
       });
       await refreshWorkspace();
-      setStatus(teacherPendingStatus, 'A fresh teacher invitation was sent. The old activation link is invalid.', 'success');
+      setStatus(teacherPendingStatus, teacherInviteDeliveryMessage(result.delivery, true), result.delivery.email && result.delivery.sms ? 'success' : 'error');
     } else {
       await adminRequest(`/api/admin/teacher-invites/${encodeURIComponent(inviteId)}`, {
         method: 'DELETE'
@@ -670,6 +672,27 @@ teacherInvitationRows.addEventListener('click', async (event) => {
     button.disabled = false;
   }
 });
+
+function teacherInviteDeliveryMessage(delivery, resent = false) {
+  const action = resent ? 'Fresh invitation link' : 'Invitation link';
+  const destination = [
+    delivery?.email ? 'email' : '',
+    delivery?.sms ? 'SMS' : ''
+  ].filter(Boolean).join(' and ');
+  const failed = [
+    delivery?.email ? '' : 'email',
+    delivery?.sms === false ? 'SMS' : ''
+  ].filter(Boolean);
+  if (delivery?.sms === null) {
+    return `${action} sent by email. SMS is not configured; add Twilio settings in Render to enable mobile alerts.`;
+  }
+  if (failed.length) {
+    return `${action} sent by ${destination}. ${failed.join(' and ')} delivery failed; the sent link remains active.`;
+  }
+  return resent
+    ? 'A fresh invitation link was sent by email and SMS. The old link is invalid.'
+    : 'Teacher invitation sent by email and SMS. The link expires in 24 hours.';
+}
 
 async function restoreAdminSession() {
   try {

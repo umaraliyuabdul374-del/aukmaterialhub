@@ -592,7 +592,7 @@
           <div class="invitation-tools">
             <div class="search-field">
               <label for="teacherInvitationSearch">Find a teacher invitation</label>
-              <input id="teacherInvitationSearch" type="search" placeholder="Search teacher name or email" />
+              <input id="teacherInvitationSearch" type="search" placeholder="Search teacher, email, or mobile" />
             </div>
             <div class="tool-actions">
               <button id="loadTeacherInvitationsButton" class="secondary-button" type="button">Refresh</button>
@@ -610,6 +610,7 @@
                   <tr>
                     <th scope="col">Teacher</th>
                     <th scope="col">Email</th>
+                    <th scope="col">Mobile</th>
                     <th scope="col">Status</th>
                     <th scope="col">Sent</th>
                     <th scope="col">Expires</th>
@@ -617,7 +618,7 @@
                   </tr>
                 </thead>
                 <tbody id="teacherInvitationRows">
-                  <tr><td class="table-empty" colspan="6">Sign in to view teacher invitations.</td></tr>
+                  <tr><td class="table-empty" colspan="7">Sign in to view teacher invitations.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -694,6 +695,11 @@
           <div class="form-field">
             <label for="teacherInviteEmail">Teacher email</label>
             <input id="teacherInviteEmail" type="email" autocomplete="email" placeholder="lecturer@example.com" required />
+          </div>
+          <div class="form-field">
+            <label for="teacherInvitePhone">Mobile number</label>
+            <input id="teacherInvitePhone" type="tel" autocomplete="tel" inputmode="tel" pattern="\+[1-9][0-9]{7,14}" title="Enter an international number, for example +2348012345678." placeholder="+2348012345678" required />
+            <p class="field-hint">Include the country code. The invitation link will be sent by SMS and email.</p>
           </div>
           <div class="form-field">
             <label for="teacherInviteName">Full name</label>
