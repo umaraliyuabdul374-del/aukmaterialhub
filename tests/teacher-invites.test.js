@@ -55,7 +55,9 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
 
     const adminPage = await fetch(`${origin}/admin.html`);
     assert.equal(adminPage.status, 200);
-    assert.match(await adminPage.text(), /Teacher invitations/);
+    const adminHtml = await adminPage.text();
+    assert.match(adminHtml, /Teacher invitations/);
+    assert.doesNotMatch(adminHtml, /teacherInvitePhone|Mobile number/);
     const adminScript = await fetch(`${origin}/admin.js`);
     assert.match(await adminScript.text(), /api\/admin\/teacher-invites/);
     const teacherPage = await fetch(`${origin}/teacher.html`);
@@ -101,7 +103,11 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
       })
     });
     assert.equal(invitationResponse.status, 201);
-    assert.deepEqual((await invitationResponse.json()).delivery, { email: true, sms: true });
+    assert.deepEqual((await invitationResponse.json()).delivery, {
+      email: true,
+      smsRequested: true,
+      sms: true
+    });
     assert.equal(sentMessages[0].to, 'lecturer@example.com');
     assert.match(sentMessages[0].subject, /invitation alert/i);
     assert.match(sentMessages[0].text, /TEACHER INVITATION ALERT/);
@@ -124,7 +130,7 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
     const invitations = (await listResponse.json()).invitations;
     assert.equal(invitations.length, 1);
     assert.equal(invitations[0].email, 'lecturer@example.com');
-    assert.equal(invitations[0].phone, '+2348012345678');
+    assert.equal('phone' in invitations[0], false);
     assert.equal('tokenHash' in invitations[0], false);
 
     const resend = await fetch(`${origin}/api/admin/teacher-invites/${invitations[0].id}/resend`, {
@@ -132,7 +138,11 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
       headers: { cookie: adminCookie }
     });
     assert.equal(resend.status, 200);
-    assert.deepEqual((await resend.json()).delivery, { email: true, sms: true });
+    assert.deepEqual((await resend.json()).delivery, {
+      email: true,
+      smsRequested: true,
+      sms: true
+    });
     const freshToken = sentMessages[1].text.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
     assert.ok(freshToken);
     assert.equal(sentSms[1].token, freshToken);
@@ -187,11 +197,15 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
       headers: { 'Content-Type': 'application/json', cookie: adminCookie },
       body: JSON.stringify({
         email: 'second@example.com',
-        name: 'Second Teacher',
-        phone: '+2348012345679'
+        name: 'Second Teacher'
       })
     });
     assert.equal(secondInvitation.status, 201);
+    assert.deepEqual((await secondInvitation.json()).delivery, {
+      email: true,
+      smsRequested: false,
+      sms: null
+    });
     const secondInviteId = (await (await fetch(`${origin}/api/admin/teacher-invites`, {
       headers: { cookie: adminCookie }
     })).json()).invitations[0].id;
@@ -212,7 +226,11 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
       })
     });
     assert.equal(emailOnlyInvitation.status, 201);
-    assert.deepEqual((await emailOnlyInvitation.json()).delivery, { email: true, sms: false });
+    assert.deepEqual((await emailOnlyInvitation.json()).delivery, {
+      email: true,
+      smsRequested: true,
+      sms: false
+    });
 
     delete process.env.TWILIO_ACCOUNT_SID;
     const emailWithoutSmsConfiguration = await fetch(`${origin}/api/admin/teacher-invites`, {
@@ -225,7 +243,26 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
       })
     });
     assert.equal(emailWithoutSmsConfiguration.status, 201);
-    assert.deepEqual((await emailWithoutSmsConfiguration.json()).delivery, { email: true, sms: null });
+    assert.deepEqual((await emailWithoutSmsConfiguration.json()).delivery, {
+      email: true,
+      smsRequested: true,
+      sms: null
+    });
+
+    const emailWithoutPhone = await fetch(`${origin}/api/admin/teacher-invites`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        email: 'email-no-phone@example.com',
+        name: 'Email Without Phone'
+      })
+    });
+    assert.equal(emailWithoutPhone.status, 201);
+    assert.deepEqual((await emailWithoutPhone.json()).delivery, {
+      email: true,
+      smsRequested: false,
+      sms: null
+    });
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());

@@ -258,7 +258,7 @@ function renderInvitations() {
   if (!matching.length) {
     const row = document.createElement('tr');
     const cell = document.createElement('td');
-    cell.colSpan = 7;
+    cell.colSpan = 6;
     cell.className = 'table-empty';
     cell.textContent = query ? 'No invitations match your search.' : 'No pending invitations. Create an invitation to get started.';
     row.append(cell);
@@ -310,8 +310,7 @@ function renderTeacherInvitations() {
   const query = teacherInvitationSearch.value.trim().toLowerCase();
   const matching = teacherInvitations.filter((invitation) => [
     invitation.name,
-    invitation.email,
-    invitation.phone
+    invitation.email
   ].some((value) => String(value || '').toLowerCase().includes(query)));
 
   teacherInvitationRows.replaceChildren();
@@ -335,7 +334,7 @@ function renderTeacherInvitations() {
 
   for (const invitation of matching) {
     const row = document.createElement('tr');
-    row.append(makeCell(invitation.name), makeCell(invitation.email), makeCell(invitation.phone));
+    row.append(makeCell(invitation.name), makeCell(invitation.email));
     const status = document.createElement('td');
     const badge = document.createElement('span');
     badge.className = 'status-pill';
@@ -592,7 +591,6 @@ teacherInviteForm.addEventListener('submit', async (event) => {
       body: JSON.stringify({
         email: document.getElementById('teacherInviteEmail').value,
         name: document.getElementById('teacherInviteName').value,
-        phone: document.getElementById('teacherInvitePhone').value,
         message: document.getElementById('teacherInviteMessage').value
       })
     });
@@ -675,6 +673,11 @@ teacherInvitationRows.addEventListener('click', async (event) => {
 
 function teacherInviteDeliveryMessage(delivery, resent = false) {
   const action = resent ? 'Fresh invitation link' : 'Invitation link';
+  if (!delivery?.smsRequested) {
+    return resent
+      ? 'A fresh invitation link was sent by email. The old link is invalid.'
+      : 'Teacher invitation email sent. The link expires in 24 hours.';
+  }
   const destination = [
     delivery?.email ? 'email' : '',
     delivery?.sms ? 'SMS' : ''

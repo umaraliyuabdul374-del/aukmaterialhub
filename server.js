@@ -595,18 +595,21 @@ async function sendTeacherInviteSms(invite, token, { baseUrl, accountSid, authTo
 }
 
 async function sendTeacherInviteNotifications(invite, token, emailConfiguration, smsConfiguration) {
+  const smsRequested = Boolean(invite.phone);
+  const smsConfigured = smsRequested && Boolean(smsConfiguration);
   const [emailResult, smsResult] = await Promise.allSettled([
     sendTeacherInviteEmail(invite, token, emailConfiguration),
-    smsConfiguration
+    smsConfigured
       ? sendTeacherInviteSms(invite, token, smsConfiguration)
       : Promise.resolve()
   ]);
   const delivery = {
     email: emailResult.status === 'fulfilled',
-    sms: smsConfiguration ? smsResult.status === 'fulfilled' : null
+    smsRequested,
+    sms: smsConfigured ? smsResult.status === 'fulfilled' : null
   };
   const results = [['email', emailResult]];
-  if (smsConfiguration) results.push(['SMS', smsResult]);
+  if (smsConfigured) results.push(['SMS', smsResult]);
   for (const [channel, result] of results) {
     if (result.status === 'rejected') {
       console.error(`Teacher invitation ${channel} failed:`, result.reason.message);
@@ -793,8 +796,12 @@ app.post('/api/admin/teacher-invites', requireAdminSession, asyncRoute(async (re
     return res.status(400).json({ error: 'The personal message must be plain text.' });
   }
   const cleanMessage = typeof message === 'string' ? message.trim() : '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !cleanName || !/^\+[1-9]\d{7,14}$/.test(cleanPhone)) {
-    return res.status(400).json({ error: 'Enter a valid email address, teacher name, and phone number in international format (for example, +2348012345678).' });
+  if (
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
+    !cleanName ||
+    (cleanPhone && !/^\+[1-9]\d{7,14}$/.test(cleanPhone))
+  ) {
+    return res.status(400).json({ error: 'Enter a valid email address and teacher name. Any phone number must use international format.' });
   }
   if (cleanName.length > 120 || cleanMessage.length > 2000) {
     return res.status(400).json({ error: 'The teacher name or personal message is too long.' });
@@ -825,7 +832,7 @@ app.post('/api/admin/teacher-invites', requireAdminSession, asyncRoute(async (re
     id: crypto.randomUUID(),
     email: cleanEmail,
     name: cleanName,
-    phone: cleanPhone,
+    ...(cleanPhone ? { phone: cleanPhone } : {}),
     message: cleanMessage,
     tokenHash: hashInviteToken(token),
     sentAt: new Date(now).toISOString(),
@@ -846,11 +853,10 @@ app.post('/api/admin/teacher-invites', requireAdminSession, asyncRoute(async (re
 app.get('/api/admin/teacher-invites', requireAdminSession, (req, res) => {
   const invitations = readJson(teacherInvitesFile, [])
     .filter((invite) => Date.parse(invite.expiresAt) > Date.now())
-    .map(({ id, email, name, phone, sentAt, expiresAt }) => ({
+    .map(({ id, email, name, sentAt, expiresAt }) => ({
       id,
       email,
       name,
-      phone,
       sentAt: sentAt || null,
       expiresAt
     }))
