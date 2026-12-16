@@ -14,6 +14,9 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
     'APP_BASE_URL',
     'GMAIL_USER',
     'GMAIL_APP_PASSWORD',
+    'EMAIL_PROVIDER',
+    'RESEND_API_KEY',
+    'EMAIL_FROM',
     'TWILIO_ACCOUNT_SID',
     'TWILIO_AUTH_TOKEN',
     'TWILIO_FROM_NUMBER'
@@ -30,6 +33,7 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
   process.env.APP_BASE_URL = 'https://hub.example.com';
   process.env.GMAIL_USER = 'admin@example.com';
   process.env.GMAIL_APP_PASSWORD = 'test-app-password';
+  process.env.EMAIL_PROVIDER = 'gmail';
   process.env.TWILIO_ACCOUNT_SID = 'test-account-sid';
   process.env.TWILIO_AUTH_TOKEN = 'test-auth-token';
   process.env.TWILIO_FROM_NUMBER = '+12345678901';
@@ -37,6 +41,7 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
   const app = require('../server');
   const sentMessages = [];
   const sentSms = [];
+  const resendRequests = [];
   let failSms = false;
   app.locals.repInviteMailTransport = {
     sendMail: async (message) => {
@@ -47,6 +52,11 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
   app.locals.teacherInviteSmsSender = async (invite, token) => {
     sentSms.push({ invite, token });
     if (failSms) throw new Error('Simulated SMS failure.');
+  };
+  const originalResendEmailFetch = app.locals.resendEmailFetch;
+  app.locals.resendEmailFetch = async (url, options) => {
+    resendRequests.push({ url, options });
+    return { ok: true, status: 200 };
   };
   const server = app.listen(0, '127.0.0.1');
   try {
@@ -263,6 +273,30 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
       smsRequested: false,
       sms: null
     });
+
+    process.env.EMAIL_PROVIDER = 'resend';
+    process.env.RESEND_API_KEY = 're_test_api_key';
+    process.env.EMAIL_FROM = 'Al-Qalam <invites@mail.example.com>';
+    const resendInvitation = await fetch(`${origin}/api/admin/teacher-invites`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        email: 'resend@example.com',
+        name: 'Resend Teacher'
+      })
+    });
+    assert.equal(resendInvitation.status, 201);
+    assert.deepEqual((await resendInvitation.json()).delivery, {
+      email: true,
+      smsRequested: false,
+      sms: null
+    });
+    assert.equal(resendRequests[0].url, 'https://api.resend.com/emails');
+    assert.equal(resendRequests[0].options.headers.Authorization, 'Bearer re_test_api_key');
+    const resendMessage = JSON.parse(resendRequests[0].options.body);
+    assert.equal(resendMessage.from, 'Al-Qalam <invites@mail.example.com>');
+    assert.equal(resendMessage.to, 'resend@example.com');
+    assert.match(resendMessage.subject, /invitation alert/i);
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
@@ -272,5 +306,7 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+    if (originalResendEmailFetch === undefined) delete app.locals.resendEmailFetch;
+    else app.locals.resendEmailFetch = originalResendEmailFetch;
   }
 });

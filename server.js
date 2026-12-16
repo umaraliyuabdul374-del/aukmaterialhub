@@ -515,9 +515,56 @@ function getInviteBaseUrl() {
 
 function getRepInviteEmailConfiguration() {
   const baseUrl = getInviteBaseUrl();
+  const provider = String(process.env.EMAIL_PROVIDER || 'gmail').trim().toLowerCase();
+  if (provider === 'resend') {
+    const apiKey = process.env.RESEND_API_KEY;
+    const from = process.env.EMAIL_FROM;
+    return baseUrl && apiKey && from
+      ? { baseUrl, provider, apiKey, from }
+      : null;
+  }
+  if (provider !== 'gmail') return null;
+
   const transport = getInviteMailTransport();
   const from = process.env.GMAIL_USER;
-  return baseUrl && transport && from ? { baseUrl, transport, from } : null;
+  return baseUrl && transport && from
+    ? { baseUrl, provider, transport, from }
+    : null;
+}
+
+function getInviteEmailConfigurationError() {
+  if (String(process.env.EMAIL_PROVIDER || '').trim().toLowerCase() === 'resend') {
+    return 'Resend is not configured. Set APP_BASE_URL, RESEND_API_KEY, and EMAIL_FROM, and verify your sending domain in Resend.';
+  }
+  return 'Email invitations are not configured. Set APP_BASE_URL, GMAIL_USER, and GMAIL_APP_PASSWORD.';
+}
+
+function getInviteEmailDeliveryError(action) {
+  if (String(process.env.EMAIL_PROVIDER || '').trim().toLowerCase() === 'resend') {
+    return `Could not ${action} the email. Check the Resend API key and verified sender domain.`;
+  }
+  return `Could not ${action} the email. Check the Gmail SMTP settings.`;
+}
+
+async function deliverInviteEmail(configuration, message) {
+  if (configuration.provider === 'resend') {
+    const send = app.locals.resendEmailFetch || fetch;
+    const response = await send('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${configuration.apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(message),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) {
+      throw new Error(`Resend returned HTTP ${response.status}.`);
+    }
+    return;
+  }
+
+  await configuration.transport.sendMail(message);
 }
 
 function getTeacherInviteSmsConfiguration() {
@@ -530,7 +577,8 @@ function getTeacherInviteSmsConfiguration() {
     : null;
 }
 
-async function sendRepInviteEmail(invite, token, { baseUrl, transport, from }) {
+async function sendRepInviteEmail(invite, token, configuration) {
+  const { baseUrl, from } = configuration;
   const inviteUrl = new URL('/rep-invite.html', baseUrl);
   inviteUrl.hash = `token=${token}`;
   const personalMessage = String(invite.message || '').trim();
@@ -538,7 +586,7 @@ async function sendRepInviteEmail(invite, token, { baseUrl, transport, from }) {
   const htmlMessage = personalMessage
     ? `<p>${escapeHtml(personalMessage).replace(/\r?\n/g, '<br>')}</p>`
     : '';
-  await transport.sendMail({
+  await deliverInviteEmail(configuration, {
     from,
     to: invite.email,
     subject: 'Your Al-Qalam class-rep invitation',
@@ -547,7 +595,8 @@ async function sendRepInviteEmail(invite, token, { baseUrl, transport, from }) {
   });
 }
 
-async function sendTeacherInviteEmail(invite, token, { baseUrl, transport, from }) {
+async function sendTeacherInviteEmail(invite, token, configuration) {
+  const { baseUrl, from } = configuration;
   const inviteUrl = new URL('/teacher.html', baseUrl);
   inviteUrl.hash = `token=${token}`;
   const personalMessage = String(invite.message || '').trim();
@@ -555,7 +604,7 @@ async function sendTeacherInviteEmail(invite, token, { baseUrl, transport, from 
   const htmlMessage = personalMessage
     ? `<p>${escapeHtml(personalMessage).replace(/\r?\n/g, '<br>')}</p>`
     : '';
-  await transport.sendMail({
+  await deliverInviteEmail(configuration, {
     from,
     to: invite.email,
     subject: 'Invitation alert: You are invited to the Al-Qalam Teacher Portal',
@@ -668,7 +717,7 @@ app.post('/api/admin/rep-invites', requireAdminSession, asyncRoute(async (req, r
   const emailConfiguration = getRepInviteEmailConfiguration();
   if (!emailConfiguration) {
     return res.status(503).json({
-      error: 'Email invitations are not configured. Set APP_BASE_URL, GMAIL_USER, and GMAIL_APP_PASSWORD in .env.'
+      error: getInviteEmailConfigurationError()
     });
   }
 
@@ -706,7 +755,7 @@ app.post('/api/admin/rep-invites', requireAdminSession, asyncRoute(async (req, r
   } catch (error) {
     writeJson(repInvitesFile, invites.filter((item) => item.id !== invite.id));
     console.error('Class-rep invitation email failed:', error.message);
-    return res.status(502).json({ error: 'Could not send the invitation email. Check the Gmail SMTP settings.' });
+    return res.status(502).json({ error: getInviteEmailDeliveryError('send') });
   }
 
   res.status(201).json({ sent: true, expiresAt: invite.expiresAt });
@@ -735,7 +784,7 @@ app.post('/api/admin/rep-invites/:inviteId/resend', requireAdminSession, asyncRo
   const emailConfiguration = getRepInviteEmailConfiguration();
   if (!emailConfiguration) {
     return res.status(503).json({
-      error: 'Email invitations are not configured. Set APP_BASE_URL, GMAIL_USER, and GMAIL_APP_PASSWORD in .env.'
+      error: getInviteEmailConfigurationError()
     });
   }
 
@@ -768,7 +817,7 @@ app.post('/api/admin/rep-invites/:inviteId/resend', requireAdminSession, asyncRo
       writeJson(repInvitesFile, currentInvites);
     }
     console.error('Class-rep invitation email failed:', error.message);
-    return res.status(502).json({ error: 'Could not resend the invitation email. Check the Gmail SMTP settings.' });
+    return res.status(502).json({ error: getInviteEmailDeliveryError('resend') });
   }
 
   res.json({ sent: true, expiresAt: resentInvite.expiresAt });
@@ -811,7 +860,7 @@ app.post('/api/admin/teacher-invites', requireAdminSession, asyncRoute(async (re
   const smsConfiguration = getTeacherInviteSmsConfiguration();
   if (!emailConfiguration) {
     return res.status(503).json({
-      error: 'Email invitations are not configured. Set APP_BASE_URL, GMAIL_USER, and GMAIL_APP_PASSWORD.'
+      error: getInviteEmailConfigurationError()
     });
   }
 
@@ -844,7 +893,7 @@ app.post('/api/admin/teacher-invites', requireAdminSession, asyncRoute(async (re
   const delivery = await sendTeacherInviteNotifications(invite, token, emailConfiguration, smsConfiguration);
   if (!delivery.email && !delivery.sms) {
     writeJson(teacherInvitesFile, invites.filter((item) => item.id !== invite.id));
-    return res.status(502).json({ error: 'Could not send the teacher invitation by email or SMS. Check the Gmail and Twilio settings.' });
+    return res.status(502).json({ error: 'Could not send the teacher invitation by email or SMS. Check the configured email provider and Twilio settings.' });
   }
 
   res.status(201).json({ sent: true, delivery, expiresAt: invite.expiresAt });
@@ -869,7 +918,7 @@ app.post('/api/admin/teacher-invites/:inviteId/resend', requireAdminSession, asy
   const smsConfiguration = getTeacherInviteSmsConfiguration();
   if (!emailConfiguration) {
     return res.status(503).json({
-      error: 'Email invitations are not configured. Set APP_BASE_URL, GMAIL_USER, and GMAIL_APP_PASSWORD.'
+      error: getInviteEmailConfigurationError()
     });
   }
 
@@ -900,7 +949,7 @@ app.post('/api/admin/teacher-invites/:inviteId/resend', requireAdminSession, asy
       currentInvites[currentIndex] = previousInvite;
       writeJson(teacherInvitesFile, currentInvites);
     }
-    return res.status(502).json({ error: 'Could not resend the teacher invitation by email or SMS. Check the Gmail and Twilio settings.' });
+    return res.status(502).json({ error: 'Could not resend the teacher invitation by email or SMS. Check the configured email provider and Twilio settings.' });
   }
 
   res.json({ sent: true, delivery, expiresAt: resentInvite.expiresAt });
