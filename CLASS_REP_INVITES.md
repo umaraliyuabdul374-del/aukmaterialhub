@@ -24,6 +24,10 @@ Teachers can upload course PDFs, publish assignments with deadlines, build timed
 
 Teacher course PDFs and student submissions use Cloudflare R2 when R2 is configured. Otherwise, they are saved under the private `teacher-files` directory inside `DATA_DIR`; they are not served from the public uploads folder.
 
+## Student Google sign-in
+
+Google sign-in verifies the Google account's email. Existing students can sign in when it matches their registered email. New students can complete their profile with a registration number and department after Google verifies their email. If that registration number already belongs to an account, the student must also enter its password to securely link Google. Create a Google OAuth client ID for a web application, add the app's public origin (for example, `https://aukmaterialhub.onrender.com`) as an authorized JavaScript origin, and set `GOOGLE_CLIENT_ID` in the Render environment. Existing password and registration-number sign-in remain available.
+
 ## Production deployment
 
 The backend uses local JSON data files for accounts and invitations, and can store PDFs in the configured Cloudflare R2 bucket. The included `render.yaml` configures a Render web service and persistent disk for the JSON data; PDF uploads use R2 when all R2 settings are configured, or the disk-backed uploads directory otherwise. The Starter web service and disk may incur a monthly charge.

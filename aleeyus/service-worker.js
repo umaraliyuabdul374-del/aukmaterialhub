@@ -1,4 +1,4 @@
-const SHELL_CACHE_NAME = 'alqalam-shell-v1';
+const SHELL_CACHE_NAME = 'alqalam-shell-v2';
 const PDF_CACHE_NAME = 'alqalam-offline-pdfs-v1';
 const SHELL_ASSETS = [
   '/',

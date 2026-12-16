@@ -1171,6 +1171,7 @@ const universityData = {
 };
 let currentUser = null;
 let currentRep = null;
+let pendingGoogleCredential = '';
 let activeStudentTestTimer = null;
 let chosenDept = '';
 let chosenLevel = '';
@@ -1327,7 +1328,7 @@ function getCoursesFor(dept, level) {
 
 function populateDropdowns() {
   const depts = getAllDepartments();
-  ['regDeptSelect', 'deptSelect'].forEach((selectId) => {
+  ['regDeptSelect', 'googleRegDeptSelect', 'deptSelect'].forEach((selectId) => {
     const el = document.getElementById(selectId);
     if (el) {
       el.innerHTML = depts.map((d) => `<option value="${d}">${d}</option>`).join('');
@@ -1540,6 +1541,124 @@ async function loginWithEmailAndPassword() {
   } catch (error) {
     statusEl.className = 'status-msg error';
     statusEl.textContent = error.message || 'Network error while logging in.';
+  }
+}
+
+async function handleGoogleCredential(response) {
+  const statusEl = document.getElementById('entryStatus');
+  statusEl.className = 'status-msg';
+  statusEl.textContent = 'Signing in with Google...';
+  try {
+    const res = await fetch('/api/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: response.credential })
+    });
+    const data = await readApiResponse(res);
+    if (res.ok && data.profileRequired) {
+      pendingGoogleCredential = response.credential;
+      document.getElementById('googleProfileForm').classList.remove('hidden');
+      document.getElementById('googleRegNumberInput').focus();
+      statusEl.textContent = '';
+      return;
+    }
+    if (!res.ok) {
+      if (data.linkRequired) {
+        document.getElementById('googleExistingAccountFields').classList.remove('hidden');
+        document.getElementById('googleExistingPassword').focus();
+      }
+      throw new Error(data.error || 'Google sign-in failed.');
+    }
+    rememberStudentEmail(data.user.email);
+    pendingGoogleCredential = '';
+    document.getElementById('googleProfileForm').classList.add('hidden');
+    document.getElementById('googleExistingAccountFields').classList.add('hidden');
+    document.getElementById('googleExistingPassword').value = '';
+    statusEl.textContent = '';
+    enterPortalAs(data.user);
+  } catch (error) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = error.message || 'Could not sign in with Google.';
+  }
+}
+
+async function completeGoogleStudentRegistration() {
+  const statusEl = document.getElementById('entryStatus');
+  if (!pendingGoogleCredential) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = 'Please choose Continue with Google again to verify your account.';
+    return;
+  }
+  statusEl.className = 'status-msg';
+  statusEl.textContent = 'Creating your student account...';
+  try {
+    const res = await fetch('/api/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        credential: pendingGoogleCredential,
+        regNumber: document.getElementById('googleRegNumberInput').value,
+        department: document.getElementById('googleRegDeptSelect').value,
+        existingPassword: document.getElementById('googleExistingPassword').value
+      })
+    });
+    const data = await readApiResponse(res);
+    if (!res.ok) throw new Error(data.error || 'Could not create your student account.');
+    rememberStudentEmail(data.user.email);
+    pendingGoogleCredential = '';
+    document.getElementById('googleProfileForm').classList.add('hidden');
+    document.getElementById('googleExistingAccountFields').classList.add('hidden');
+    document.getElementById('googleExistingPassword').value = '';
+    statusEl.textContent = '';
+    enterPortalAs(data.user);
+  } catch (error) {
+    statusEl.className = 'status-msg error';
+    statusEl.textContent = error.message || 'Could not create your student account.';
+  }
+}
+
+async function initializeGoogleSignIn() {
+  const note = document.getElementById('googleSignInNote');
+  const placeholder = document.getElementById('googleAuthPlaceholder');
+  const buttonContainer = document.getElementById('googleAuthButton');
+  try {
+    const response = await fetch('/api/auth/config');
+    const config = await readApiResponse(response);
+    if (!response.ok) throw new Error(config.error || 'Could not load Google sign-in settings.');
+    if (!config.googleClientId) return;
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (!window.google?.accounts?.id) {
+        note.textContent = 'Google sign-in could not load. Please use email sign-in.';
+        return;
+      }
+      window.google.accounts.id.initialize({
+        client_id: config.googleClientId,
+        callback: handleGoogleCredential,
+        auto_select: false
+      });
+      placeholder.classList.add('hidden');
+      buttonContainer.classList.remove('hidden');
+      window.google.accounts.id.renderButton(buttonContainer, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        text: 'continue_with',
+        shape: 'rectangular',
+        width: Math.floor(Math.min(buttonContainer.getBoundingClientRect().width || 320, 400))
+      });
+      note.textContent = 'Use the Google account registered on your student account.';
+    };
+    script.onerror = () => {
+      note.textContent = 'Google sign-in could not load. Please use email sign-in.';
+    };
+    document.head.append(script);
+  } catch (error) {
+    note.textContent = error.message || 'Could not load Google sign-in. Please use email sign-in.';
   }
 }
 
@@ -2595,6 +2714,7 @@ function initializeStudentTheme() {
 document.addEventListener('DOMContentLoaded', () => {
   populateDropdowns();
   initializeStudentTheme();
+  void initializeGoogleSignIn();
   updateMobileNavigation('entryCard');
   document.getElementById('loginEmailInput').addEventListener('input', () => {
     renderRememberedStudentEmails();

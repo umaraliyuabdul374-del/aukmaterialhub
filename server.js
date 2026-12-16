@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { promisify } = require('util');
 const cors = require('cors');
 const nodemailer = require('nodemailer');
+const { OAuth2Client } = require('google-auth-library');
 const { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } = require('@aws-sdk/client-s3');
 
 const app = express();
@@ -1029,6 +1030,100 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
   res.status(201).json({
     user: publicStudent(newUser)
   });
+}));
+
+app.get('/api/auth/config', (req, res) => {
+  res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || '' });
+});
+
+app.post('/api/auth/google', asyncRoute(async (req, res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const credential = String(req.body?.credential || '');
+  if (!clientId) {
+    return res.status(503).json({ error: 'Google sign-in is not configured. Please use email sign-in.' });
+  }
+  if (!credential || credential.length > 10000) {
+    return res.status(400).json({ error: 'A Google sign-in credential is required.' });
+  }
+
+  let payload;
+  try {
+    const client = app.locals.googleAuthClient || new OAuth2Client(clientId);
+    const ticket = await client.verifyIdToken({ idToken: credential, audience: clientId });
+    payload = ticket.getPayload();
+  } catch {
+    return res.status(401).json({ error: 'Google could not verify your sign-in. Please try again.' });
+  }
+
+  const googleSub = String(payload?.sub || '');
+  const email = String(payload?.email || '').trim().toLowerCase();
+  if (
+    !googleSub ||
+    payload.email_verified !== true ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
+    return res.status(401).json({ error: 'Use a Google account with a verified email address.' });
+  }
+
+  const users = readJson(usersFile, []);
+  const user = users.find((item) => item.googleSub === googleSub)
+    || users.find((item) => String(item.email || '').toLowerCase() === email);
+  if (!user) {
+    const regNumber = String(req.body?.regNumber || '').trim().toUpperCase();
+    const department = String(req.body?.department || '').trim();
+    if (!regNumber || !department) {
+      return res.json({ profileRequired: true });
+    }
+    if (users.some((item) => item.regNumber === regNumber)) {
+      const existingUser = users.find((item) => item.regNumber === regNumber);
+      const existingPassword = String(req.body?.existingPassword || '');
+      if (!existingPassword) {
+        return res.status(409).json({
+          linkRequired: true,
+          error: 'An account already uses this registration number. Enter its password to securely link Google.'
+        });
+      }
+      const passwordCheck = await verifyStudentPassword(existingPassword, existingUser.passwordHash);
+      if (!passwordCheck.valid) {
+        return res.status(401).json({ error: 'The existing student account password is incorrect.' });
+      }
+      if (existingUser.googleSub && existingUser.googleSub !== googleSub) {
+        return res.status(409).json({ error: 'This student account is linked to a different Google account.' });
+      }
+      if (!existingUser.googleSub) existingUser.googleSub = googleSub;
+      if (!existingUser.email) existingUser.email = email;
+      if (passwordCheck.needsUpgrade) {
+        existingUser.passwordHash = await hashStudentPassword(existingPassword);
+      }
+      writeJson(usersFile, users);
+      createStudentSession(existingUser.id, res);
+      return res.json({ user: publicStudent(existingUser) });
+    }
+    const newUser = {
+      id: crypto.randomUUID(),
+      regNumber,
+      fullName: String(payload.name || email.split('@')[0]).trim(),
+      email,
+      department,
+      googleSub,
+      passwordHash: await hashStudentPassword(crypto.randomBytes(32).toString('base64url')),
+      createdAt: new Date().toISOString()
+    };
+    users.push(newUser);
+    writeJson(usersFile, users);
+    createStudentSession(newUser.id, res);
+    return res.status(201).json({ user: publicStudent(newUser) });
+  }
+  if (user.googleSub && user.googleSub !== googleSub) {
+    return res.status(409).json({ error: 'This student account is linked to a different Google account.' });
+  }
+  if (!user.googleSub) {
+    user.googleSub = googleSub;
+    writeJson(usersFile, users);
+  }
+
+  createStudentSession(user.id, res);
+  res.json({ user: publicStudent(user) });
 }));
 
 app.post('/api/auth/login', asyncRoute(async (req, res) => {
