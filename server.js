@@ -515,66 +515,20 @@ function getInviteBaseUrl() {
 
 function getRepInviteEmailConfiguration() {
   const baseUrl = getInviteBaseUrl();
-  const provider = String(process.env.EMAIL_PROVIDER || 'gmail').trim().toLowerCase();
-  if (provider === 'resend') {
-    const apiKey = process.env.RESEND_API_KEY;
-    const from = process.env.EMAIL_FROM;
-    return baseUrl && apiKey && from
-      ? { baseUrl, provider, apiKey, from }
-      : null;
-  }
-  if (provider !== 'gmail') return null;
-
   const transport = getInviteMailTransport();
   const from = process.env.GMAIL_USER;
-  return baseUrl && transport && from
-    ? { baseUrl, provider, transport, from }
-    : null;
+  return baseUrl && transport && from ? { baseUrl, transport, from } : null;
 }
 
 function getInviteEmailConfigurationError() {
-  if (String(process.env.EMAIL_PROVIDER || '').trim().toLowerCase() === 'resend') {
-    return 'Resend is not configured. Set APP_BASE_URL, RESEND_API_KEY, and EMAIL_FROM, and verify your sending domain in Resend.';
-  }
   return 'Email invitations are not configured. Set APP_BASE_URL, GMAIL_USER, and GMAIL_APP_PASSWORD.';
 }
 
-function getInviteEmailDeliveryError(action) {
-  if (String(process.env.EMAIL_PROVIDER || '').trim().toLowerCase() === 'resend') {
-    return `Could not ${action} the email. Check the Resend API key and verified sender domain.`;
+function getInviteEmailFailureMessage(error, action) {
+  if (error?.code === 'EAUTH' || error?.responseCode === 535) {
+    return `Could not ${action} the teacher invitation email: Gmail rejected the login. Check GMAIL_USER and replace GMAIL_APP_PASSWORD with a current Google App Password.`;
   }
-  return `Could not ${action} the email. Check the Gmail SMTP settings.`;
-}
-
-async function deliverInviteEmail(configuration, message) {
-  if (configuration.provider === 'resend') {
-    const send = app.locals.resendEmailFetch || fetch;
-    const response = await send('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${configuration.apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(message),
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!response.ok) {
-      throw new Error(`Resend returned HTTP ${response.status}.`);
-    }
-    return;
-  }
-
-  await configuration.transport.sendMail(message);
-}
-
-function getTeacherInviteSmsConfiguration() {
-  const baseUrl = getInviteBaseUrl();
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  const from = process.env.TWILIO_FROM_NUMBER;
-  return baseUrl && accountSid && authToken && from
-    ? { baseUrl, accountSid, authToken, from }
-    : null;
+  return `Could not ${action} the teacher invitation email. Check Gmail SMTP settings and server logs for the provider error.`;
 }
 
 async function sendRepInviteEmail(invite, token, configuration) {
@@ -586,7 +540,7 @@ async function sendRepInviteEmail(invite, token, configuration) {
   const htmlMessage = personalMessage
     ? `<p>${escapeHtml(personalMessage).replace(/\r?\n/g, '<br>')}</p>`
     : '';
-  await deliverInviteEmail(configuration, {
+  await configuration.transport.sendMail({
     from,
     to: invite.email,
     subject: 'Your Al-Qalam class-rep invitation',
@@ -604,67 +558,13 @@ async function sendTeacherInviteEmail(invite, token, configuration) {
   const htmlMessage = personalMessage
     ? `<p>${escapeHtml(personalMessage).replace(/\r?\n/g, '<br>')}</p>`
     : '';
-  await deliverInviteEmail(configuration, {
+  await configuration.transport.sendMail({
     from,
     to: invite.email,
     subject: 'Invitation alert: You are invited to the Al-Qalam Teacher Portal',
     text: `TEACHER INVITATION ALERT\n\nHello ${invite.name},\n\n${textMessage}You have been invited to join the Al-Qalam Teacher / Lecturer Portal.\n\nAccept your invitation and set your password within 24 hours:\n${inviteUrl.href}\n\nIf you were not expecting this invitation, you can ignore this email.`,
     html: `<div style="max-width:560px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;color:#1f2937"><p style="margin:0 0 12px;color:#0f766e;font-size:13px;font-weight:bold;letter-spacing:1px">TEACHER INVITATION ALERT</p><h1 style="margin:0 0 16px;font-size:24px">You have been invited</h1><p>Hello ${escapeHtml(invite.name)},</p>${htmlMessage}<p>You have been invited to join the Al-Qalam Teacher / Lecturer Portal.</p><p style="margin:24px 0"><a href="${escapeHtml(inviteUrl.href)}" style="display:inline-block;padding:14px 20px;border-radius:6px;background:#0f766e;color:#ffffff;font-weight:bold;text-decoration:none">Accept invitation</a></p><p>This secure link expires in 24 hours. If the button does not work, open this link:<br><a href="${escapeHtml(inviteUrl.href)}">${escapeHtml(inviteUrl.href)}</a></p><p style="color:#6b7280;font-size:13px">If you were not expecting this invitation, you can ignore this email.</p></div>`
   });
-}
-
-async function sendTeacherInviteSms(invite, token, { baseUrl, accountSid, authToken, from }) {
-  const injectedSender = app.locals.teacherInviteSmsSender;
-  if (injectedSender) {
-    await injectedSender(invite, token);
-    return;
-  }
-
-  const inviteUrl = new URL('/teacher.html', baseUrl);
-  inviteUrl.hash = `token=${token}`;
-  const body = new URLSearchParams({
-    To: invite.phone,
-    From: from,
-    Body: `Al-Qalam teacher invitation: accept within 24 hours and set your password: ${inviteUrl.href}`
-  });
-  const response = await fetch(
-    `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`,
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      body
-    }
-  );
-  if (!response.ok) {
-    throw new Error(`Twilio returned HTTP ${response.status}.`);
-  }
-}
-
-async function sendTeacherInviteNotifications(invite, token, emailConfiguration, smsConfiguration) {
-  const smsRequested = Boolean(invite.phone);
-  const smsConfigured = smsRequested && Boolean(smsConfiguration);
-  const [emailResult, smsResult] = await Promise.allSettled([
-    sendTeacherInviteEmail(invite, token, emailConfiguration),
-    smsConfigured
-      ? sendTeacherInviteSms(invite, token, smsConfiguration)
-      : Promise.resolve()
-  ]);
-  const delivery = {
-    email: emailResult.status === 'fulfilled',
-    smsRequested,
-    sms: smsConfigured ? smsResult.status === 'fulfilled' : null
-  };
-  const results = [['email', emailResult]];
-  if (smsConfigured) results.push(['SMS', smsResult]);
-  for (const [channel, result] of results) {
-    if (result.status === 'rejected') {
-      console.error(`Teacher invitation ${channel} failed:`, result.reason.message);
-    }
-  }
-  return delivery;
 }
 
 function createRepSession(repId, res) {
@@ -837,27 +737,21 @@ app.delete('/api/admin/rep-invites/:inviteId', requireAdminSession, (req, res) =
 });
 
 app.post('/api/admin/teacher-invites', requireAdminSession, asyncRoute(async (req, res) => {
-  const { email, name, phone, message } = req.body || {};
+  const { email, name, message } = req.body || {};
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanName = String(name || '').trim();
-  const cleanPhone = String(phone || '').replace(/[()\s.-]/g, '');
   if (message !== undefined && typeof message !== 'string') {
     return res.status(400).json({ error: 'The personal message must be plain text.' });
   }
   const cleanMessage = typeof message === 'string' ? message.trim() : '';
-  if (
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
-    !cleanName ||
-    (cleanPhone && !/^\+[1-9]\d{7,14}$/.test(cleanPhone))
-  ) {
-    return res.status(400).json({ error: 'Enter a valid email address and teacher name. Any phone number must use international format.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !cleanName) {
+    return res.status(400).json({ error: 'Enter a valid email address and teacher name.' });
   }
   if (cleanName.length > 120 || cleanMessage.length > 2000) {
     return res.status(400).json({ error: 'The teacher name or personal message is too long.' });
   }
 
   const emailConfiguration = getRepInviteEmailConfiguration();
-  const smsConfiguration = getTeacherInviteSmsConfiguration();
   if (!emailConfiguration) {
     return res.status(503).json({
       error: getInviteEmailConfigurationError()
@@ -881,7 +775,6 @@ app.post('/api/admin/teacher-invites', requireAdminSession, asyncRoute(async (re
     id: crypto.randomUUID(),
     email: cleanEmail,
     name: cleanName,
-    ...(cleanPhone ? { phone: cleanPhone } : {}),
     message: cleanMessage,
     tokenHash: hashInviteToken(token),
     sentAt: new Date(now).toISOString(),
@@ -890,13 +783,15 @@ app.post('/api/admin/teacher-invites', requireAdminSession, asyncRoute(async (re
   invites.push(invite);
   writeJson(teacherInvitesFile, invites);
 
-  const delivery = await sendTeacherInviteNotifications(invite, token, emailConfiguration, smsConfiguration);
-  if (!delivery.email && !delivery.sms) {
+  try {
+    await sendTeacherInviteEmail(invite, token, emailConfiguration);
+  } catch (error) {
     writeJson(teacherInvitesFile, invites.filter((item) => item.id !== invite.id));
-    return res.status(502).json({ error: 'Could not send the teacher invitation by email or SMS. Check the configured email provider and Twilio settings.' });
+    console.error('Teacher invitation email failed:', error.message);
+    return res.status(502).json({ error: getInviteEmailFailureMessage(error, 'send') });
   }
 
-  res.status(201).json({ sent: true, delivery, expiresAt: invite.expiresAt });
+  res.status(201).json({ sent: true, delivery: { email: true }, expiresAt: invite.expiresAt });
 }));
 
 app.get('/api/admin/teacher-invites', requireAdminSession, (req, res) => {
@@ -915,7 +810,6 @@ app.get('/api/admin/teacher-invites', requireAdminSession, (req, res) => {
 
 app.post('/api/admin/teacher-invites/:inviteId/resend', requireAdminSession, asyncRoute(async (req, res) => {
   const emailConfiguration = getRepInviteEmailConfiguration();
-  const smsConfiguration = getTeacherInviteSmsConfiguration();
   if (!emailConfiguration) {
     return res.status(503).json({
       error: getInviteEmailConfigurationError()
@@ -939,8 +833,9 @@ app.post('/api/admin/teacher-invites/:inviteId/resend', requireAdminSession, asy
   invites[index] = resentInvite;
   writeJson(teacherInvitesFile, invites);
 
-  const delivery = await sendTeacherInviteNotifications(resentInvite, token, emailConfiguration, smsConfiguration);
-  if (!delivery.email && !delivery.sms) {
+  try {
+    await sendTeacherInviteEmail(resentInvite, token, emailConfiguration);
+  } catch (error) {
     const currentInvites = readJson(teacherInvitesFile, []);
     const currentIndex = currentInvites.findIndex(
       (invite) => invite.id === resentInvite.id && invite.tokenHash === resentInvite.tokenHash
@@ -949,10 +844,11 @@ app.post('/api/admin/teacher-invites/:inviteId/resend', requireAdminSession, asy
       currentInvites[currentIndex] = previousInvite;
       writeJson(teacherInvitesFile, currentInvites);
     }
-    return res.status(502).json({ error: 'Could not resend the teacher invitation by email or SMS. Check the configured email provider and Twilio settings.' });
+    console.error('Teacher invitation resend failed:', error.message);
+    return res.status(502).json({ error: getInviteEmailFailureMessage(error, 'resend') });
   }
 
-  res.json({ sent: true, delivery, expiresAt: resentInvite.expiresAt });
+  res.json({ sent: true, delivery: { email: true }, expiresAt: resentInvite.expiresAt });
 }));
 
 app.delete('/api/admin/teacher-invites/:inviteId', requireAdminSession, (req, res) => {

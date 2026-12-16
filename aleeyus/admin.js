@@ -599,7 +599,7 @@ teacherInviteForm.addEventListener('submit', async (event) => {
     document.body.style.overflow = '';
     showView('teacher-invitations');
     await refreshWorkspace();
-    setStatus(teacherPendingStatus, teacherInviteDeliveryMessage(result.delivery), result.delivery.email && result.delivery.sms ? 'success' : 'error');
+    setStatus(teacherPendingStatus, teacherInviteDeliveryMessage(), 'success');
   } catch (error) {
     setStatus(teacherInviteStatus, error.message || 'Could not send the teacher invitation.', 'error');
   } finally {
@@ -656,7 +656,7 @@ teacherInvitationRows.addEventListener('click', async (event) => {
         method: 'POST'
       });
       await refreshWorkspace();
-      setStatus(teacherPendingStatus, teacherInviteDeliveryMessage(result.delivery, true), result.delivery.email && result.delivery.sms ? 'success' : 'error');
+      setStatus(teacherPendingStatus, teacherInviteDeliveryMessage(true), 'success');
     } else {
       await adminRequest(`/api/admin/teacher-invites/${encodeURIComponent(inviteId)}`, {
         method: 'DELETE'
@@ -671,30 +671,10 @@ teacherInvitationRows.addEventListener('click', async (event) => {
   }
 });
 
-function teacherInviteDeliveryMessage(delivery, resent = false) {
-  const action = resent ? 'Fresh invitation link' : 'Invitation link';
-  if (!delivery?.smsRequested) {
-    return resent
-      ? 'A fresh invitation link was sent by email. The old link is invalid.'
-      : 'Teacher invitation email sent. The link expires in 24 hours.';
-  }
-  const destination = [
-    delivery?.email ? 'email' : '',
-    delivery?.sms ? 'SMS' : ''
-  ].filter(Boolean).join(' and ');
-  const failed = [
-    delivery?.email ? '' : 'email',
-    delivery?.sms === false ? 'SMS' : ''
-  ].filter(Boolean);
-  if (delivery?.sms === null) {
-    return `${action} sent by email. SMS is not configured; add Twilio settings in Render to enable mobile alerts.`;
-  }
-  if (failed.length) {
-    return `${action} sent by ${destination}. ${failed.join(' and ')} delivery failed; the sent link remains active.`;
-  }
+function teacherInviteDeliveryMessage(resent = false) {
   return resent
-    ? 'A fresh invitation link was sent by email and SMS. The old link is invalid.'
-    : 'Teacher invitation sent by email and SMS. The link expires in 24 hours.';
+    ? 'A fresh invitation link was sent by email. The old link is invalid.'
+    : 'Teacher invitation email sent. The link expires in 24 hours.';
 }
 
 async function restoreAdminSession() {
