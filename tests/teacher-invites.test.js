@@ -14,6 +14,11 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
     'APP_BASE_URL',
     'GMAIL_USER',
     'GMAIL_APP_PASSWORD',
+    'UPLOAD_DIR',
+    'AWS_ENDPOINT_URL',
+    'AWS_BUCKET_NAME',
+    'AWS_ACCESS_KEY_ID',
+    'AWS_SECRET_ACCESS_KEY',
   ];
   const originalEnvironment = Object.fromEntries(
     environmentKeys.map((key) => [key, process.env[key]])
@@ -27,8 +32,17 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
   process.env.APP_BASE_URL = 'https://hub.example.com';
   process.env.GMAIL_USER = 'admin@example.com';
   process.env.GMAIL_APP_PASSWORD = 'test-app-password';
+  process.env.UPLOAD_DIR = path.join(dataDir, 'uploads');
+  process.env.AWS_ENDPOINT_URL = 'https://test-account.r2.cloudflarestorage.com';
+  process.env.AWS_BUCKET_NAME = 'test-material-bucket';
+  process.env.AWS_ACCESS_KEY_ID = 'test-access-key';
+  process.env.AWS_SECRET_ACCESS_KEY = 'test-secret-key';
 
   const app = require('../server');
+  app.locals.r2BucketName = 'test-material-bucket';
+  app.locals.r2Client = {
+    send: async () => ({})
+  };
   const sentMessages = [];
   let failEmail = false;
   app.locals.repInviteMailTransport = {
@@ -74,6 +88,101 @@ test('admins can email, resend, revoke, and activate teacher invitations', async
     });
     assert.equal(adminLogin.status, 200);
     const adminCookie = adminLogin.headers.get('set-cookie').split(';')[0];
+
+    const invalidRepAdminLogin = await fetch(`${origin}/api/rep/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', password: 'wrong-password' })
+    });
+    assert.equal(invalidRepAdminLogin.status, 401);
+
+    const repAdminLogin = await fetch(`${origin}/api/rep/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', password: adminPassword })
+    });
+    assert.equal(repAdminLogin.status, 200);
+    const repAdminCookie = repAdminLogin.headers.get('set-cookie').split(';')[0];
+    const adminRep = (await repAdminLogin.json()).rep;
+    assert.equal(adminRep.isAdmin, true);
+    assert.equal(adminRep.regNumber, 'ADMIN');
+    const repAdminSession = await fetch(`${origin}/api/rep/session`, {
+      headers: { cookie: repAdminCookie }
+    });
+    assert.equal(repAdminSession.status, 200);
+    assert.equal((await repAdminSession.json()).rep.isAdmin, true);
+
+    const invalidTeacherAdminLogin = await fetch(`${origin}/api/teacher/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', password: 'wrong-password' })
+    });
+    assert.equal(invalidTeacherAdminLogin.status, 401);
+
+    const teacherAdminLogin = await fetch(`${origin}/api/teacher/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', password: adminPassword })
+    });
+    assert.equal(teacherAdminLogin.status, 200);
+    const teacherAdminCookie = teacherAdminLogin.headers.get('set-cookie').split(';')[0];
+    const adminTeacher = (await teacherAdminLogin.json()).teacher;
+    assert.equal(adminTeacher.isAdmin, true);
+    assert.equal(adminTeacher.fullName, 'Administrator');
+    const teacherAdminSession = await fetch(`${origin}/api/teacher/session`, {
+      headers: { cookie: teacherAdminCookie }
+    });
+    assert.equal(teacherAdminSession.status, 200);
+    assert.equal((await teacherAdminSession.json()).teacher.isAdmin, true);
+    const adminDashboard = await fetch(`${origin}/api/teacher/dashboard`, {
+      headers: { cookie: teacherAdminCookie }
+    });
+    assert.equal(adminDashboard.status, 200);
+
+    const wrongPortalSession = await fetch(`${origin}/api/teacher/session`, {
+      headers: { cookie: repAdminCookie }
+    });
+    assert.equal(wrongPortalSession.status, 401);
+    const wrongRepPortalSession = await fetch(`${origin}/api/rep/session`, {
+      headers: { cookie: teacherAdminCookie }
+    });
+    assert.equal(wrongRepPortalSession.status, 401);
+
+    const adminUploadForm = new FormData();
+    adminUploadForm.set('courseCode', 'ADMIN101');
+    adminUploadForm.set('title', 'Admin test material');
+    adminUploadForm.set('materialType', 'Lecture notes');
+    adminUploadForm.set('department', 'Admin Test Department');
+    adminUploadForm.set('level', '200 Level');
+    adminUploadForm.set(
+      'pdfFile',
+      new Blob(['%PDF-1.7 test file'], { type: 'application/pdf' }),
+      'admin-test.pdf'
+    );
+    const adminUpload = await fetch(`${origin}/api/rep/upload`, {
+      method: 'POST',
+      headers: { cookie: repAdminCookie },
+      body: adminUploadForm
+    });
+    assert.equal(adminUpload.status, 201);
+    const adminMaterial = (await adminUpload.json()).material;
+    assert.equal(adminMaterial.department, 'Admin Test Department');
+    assert.equal(adminMaterial.level, '200 Level');
+
+    const repAdminLogout = await fetch(`${origin}/api/rep/logout`, {
+      method: 'POST',
+      headers: { cookie: repAdminCookie }
+    });
+    assert.equal(repAdminLogout.status, 204);
+    const teacherSessionAfterRepLogout = await fetch(`${origin}/api/teacher/session`, {
+      headers: { cookie: teacherAdminCookie }
+    });
+    assert.equal(teacherSessionAfterRepLogout.status, 200);
+    const teacherAdminLogout = await fetch(`${origin}/api/teacher/logout`, {
+      method: 'POST',
+      headers: { cookie: teacherAdminCookie }
+    });
+    assert.equal(teacherAdminLogout.status, 204);
 
     const message = 'Welcome to teach with us.\nPlease contact the office.';
     const invitationResponse = await fetch(`${origin}/api/admin/teacher-invites`, {

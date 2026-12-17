@@ -82,11 +82,14 @@ test('only an invited rep can create a session or upload', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'admin@example.com', password: adminPassword })
     });
-    assert.equal(adminCredentialsOnRepLogin.status, 401);
-    assert.match(
-      (await adminCredentialsOnRepLogin.json()).error,
-      /admin login details do not work here/
-    );
+    assert.equal(adminCredentialsOnRepLogin.status, 200);
+    const adminRepCookie = adminCredentialsOnRepLogin.headers.get('set-cookie').split(';')[0];
+    assert.equal((await adminCredentialsOnRepLogin.json()).rep.isAdmin, true);
+    const adminRepSession = await fetch(`${origin}/api/rep/session`, {
+      headers: { cookie: adminRepCookie }
+    });
+    assert.equal(adminRepSession.status, 200);
+    assert.equal((await adminRepSession.json()).rep.email, 'admin@example.com');
 
     const adminSession = await fetch(`${origin}/api/admin/session`, {
       headers: { cookie: adminCookie }

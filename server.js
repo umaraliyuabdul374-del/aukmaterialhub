@@ -142,17 +142,18 @@ function publicRep(rep) {
     regNumber: rep.regNumber,
     name: rep.name,
     department: rep.department,
-    level: rep.level
+    level: rep.level,
+    isAdmin: Boolean(rep.isAdmin)
   };
 }
 
-function sendRepSessionCookie(res, token) {
+function sendRepSessionCookie(res, token, ttlMs = REP_SESSION_TTL_MS) {
   const attributes = [
     `rep_session=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Strict',
-    `Max-Age=${Math.floor(REP_SESSION_TTL_MS / 1000)}`
+    `Max-Age=${Math.floor(ttlMs / 1000)}`
   ];
   if (process.env.NODE_ENV === 'production' || process.env.APP_BASE_URL?.startsWith('https://')) {
     attributes.push('Secure');
@@ -190,13 +191,13 @@ function clearStudentSessionCookie(res) {
   res.setHeader('Set-Cookie', attributes.join('; '));
 }
 
-function sendTeacherSessionCookie(res, token) {
+function sendTeacherSessionCookie(res, token, ttlMs = TEACHER_SESSION_TTL_MS) {
   const attributes = [
     `teacher_session=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Strict',
-    `Max-Age=${Math.floor(TEACHER_SESSION_TTL_MS / 1000)}`
+    `Max-Age=${Math.floor(ttlMs / 1000)}`
   ];
   if (process.env.NODE_ENV === 'production' || process.env.APP_BASE_URL?.startsWith('https://')) {
     attributes.push('Secure');
@@ -278,10 +279,20 @@ function requireRepSession(req, res, next) {
     (item) => item.tokenHash === tokenHash && Date.parse(item.expiresAt) > Date.now()
   );
   const reps = readJson(repsFile, []);
-  const rep = session && reps.find((item) => item.id === session.repId);
+  const rep = session?.adminEmail
+    ? {
+        id: 'admin',
+        email: session.adminEmail,
+        regNumber: 'ADMIN',
+        name: 'Administrator',
+        department: '',
+        level: '',
+        isAdmin: true
+      }
+    : session && reps.find((item) => item.id === session.repId);
 
   if (!rep) {
-    return res.status(401).json({ error: 'Please log in with your invited class-rep account.' });
+    return res.status(401).json({ error: 'Please log in with your class-rep account or administrator credentials.' });
   }
 
   req.rep = rep;
@@ -316,7 +327,15 @@ function requireTeacherSession(req, res, next) {
     (item) => item.tokenHash === tokenHash && Date.parse(item.expiresAt) > Date.now()
   );
   const teachers = readJson(teacherAccountsFile, []);
-  const teacher = session && teachers.find((item) => item.id === session.teacherId && item.approved === true);
+  const teacher = session?.adminEmail
+    ? {
+        id: 'admin',
+        email: session.adminEmail,
+        fullName: 'Administrator',
+        approved: true,
+        isAdmin: true
+      }
+    : session && teachers.find((item) => item.id === session.teacherId && item.approved === true);
 
   if (!teacher) {
     return res.status(401).json({ error: 'Please sign in with an approved teacher account.' });
@@ -354,15 +373,42 @@ function createAdminSession(email, res) {
   sendAdminSessionCookie(res, token);
 }
 
-function createTeacherSession(teacherId, res) {
+function createTeacherSession(teacherId, res, adminEmail = '') {
   const token = crypto.randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + TEACHER_SESSION_TTL_MS).toISOString();
+  const ttlMs = adminEmail ? ADMIN_SESSION_TTL_MS : TEACHER_SESSION_TTL_MS;
+  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
   const sessions = readJson(teacherSessionsFile, []).filter(
     (session) => Date.parse(session.expiresAt) > Date.now()
   );
-  sessions.push({ tokenHash: hashInviteToken(token), teacherId, expiresAt });
+  sessions.push({
+    tokenHash: hashInviteToken(token),
+    teacherId,
+    ...(adminEmail ? { adminEmail } : {}),
+    expiresAt
+  });
   writeJson(teacherSessionsFile, sessions);
-  sendTeacherSessionCookie(res, token);
+  sendTeacherSessionCookie(res, token, ttlMs);
+}
+
+async function matchesAdminCredentials(email, password) {
+  const expectedEmail = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const passwordHash = process.env.ADMIN_PASSWORD_HASH || '';
+  const [salt, digest] = passwordHash.split(':');
+  if (
+    !expectedEmail ||
+    !/^[a-f0-9]{32}$/.test(salt || '') ||
+    !/^[a-f0-9]{128}$/.test(digest || '') ||
+    typeof password !== 'string'
+  ) {
+    return false;
+  }
+
+  const providedEmail = Buffer.from(String(email || '').trim().toLowerCase());
+  const configuredEmail = Buffer.from(expectedEmail);
+  const emailMatches = providedEmail.length === configuredEmail.length &&
+    crypto.timingSafeEqual(providedEmail, configuredEmail);
+  const passwordMatches = await verifyRepPassword(password, passwordHash);
+  return emailMatches && passwordMatches;
 }
 
 app.post('/api/admin/login', asyncRoute(async (req, res) => {
@@ -524,11 +570,14 @@ function getInviteEmailConfigurationError() {
   return 'Email invitations are not configured. Set APP_BASE_URL, GMAIL_USER, and GMAIL_APP_PASSWORD.';
 }
 
-function getInviteEmailFailureMessage(error, action) {
+function getInviteEmailFailureMessage(error, action, recipientType = 'teacher') {
+  const invitationName = recipientType === 'class-rep'
+    ? 'class-rep invitation email'
+    : 'teacher invitation email';
   if (error?.code === 'EAUTH' || error?.responseCode === 535) {
-    return `Could not ${action} the teacher invitation email: Gmail rejected the login. Check GMAIL_USER and replace GMAIL_APP_PASSWORD with a current Google App Password.`;
+    return `Could not ${action} the ${invitationName}: Gmail rejected the login. Check GMAIL_USER and replace GMAIL_APP_PASSWORD with a current Google App Password.`;
   }
-  return `Could not ${action} the teacher invitation email. Check Gmail SMTP settings and server logs for the provider error.`;
+  return `Could not ${action} the ${invitationName}. Check Gmail SMTP settings and server logs for the provider error.`;
 }
 
 async function sendRepInviteEmail(invite, token, configuration) {
@@ -567,15 +616,21 @@ async function sendTeacherInviteEmail(invite, token, configuration) {
   });
 }
 
-function createRepSession(repId, res) {
+function createRepSession(repId, res, adminEmail = '') {
   const token = crypto.randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + REP_SESSION_TTL_MS).toISOString();
+  const ttlMs = adminEmail ? ADMIN_SESSION_TTL_MS : REP_SESSION_TTL_MS;
+  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
   const sessions = readJson(repSessionsFile, []).filter(
     (session) => Date.parse(session.expiresAt) > Date.now()
   );
-  sessions.push({ tokenHash: hashInviteToken(token), repId, expiresAt });
+  sessions.push({
+    tokenHash: hashInviteToken(token),
+    repId,
+    ...(adminEmail ? { adminEmail } : {}),
+    expiresAt
+  });
   writeJson(repSessionsFile, sessions);
-  sendRepSessionCookie(res, token);
+  sendRepSessionCookie(res, token, ttlMs);
 }
 
 function createStudentSession(userId, res) {
@@ -655,7 +710,7 @@ app.post('/api/admin/rep-invites', requireAdminSession, asyncRoute(async (req, r
   } catch (error) {
     writeJson(repInvitesFile, invites.filter((item) => item.id !== invite.id));
     console.error('Class-rep invitation email failed:', error.message);
-    return res.status(502).json({ error: getInviteEmailDeliveryError('send') });
+    return res.status(502).json({ error: getInviteEmailFailureMessage(error, 'send', 'class-rep') });
   }
 
   res.status(201).json({ sent: true, expiresAt: invite.expiresAt });
@@ -717,7 +772,7 @@ app.post('/api/admin/rep-invites/:inviteId/resend', requireAdminSession, asyncRo
       writeJson(repInvitesFile, currentInvites);
     }
     console.error('Class-rep invitation email failed:', error.message);
-    return res.status(502).json({ error: getInviteEmailDeliveryError('resend') });
+    return res.status(502).json({ error: getInviteEmailFailureMessage(error, 'resend', 'class-rep') });
   }
 
   res.json({ sent: true, expiresAt: resentInvite.expiresAt });
@@ -908,11 +963,25 @@ app.post('/api/rep/login', asyncRoute(async (req, res) => {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
 
+  if (await matchesAdminCredentials(cleanEmail, password)) {
+    const adminRep = {
+      id: 'admin',
+      email: cleanEmail,
+      regNumber: 'ADMIN',
+      name: 'Administrator',
+      department: '',
+      level: '',
+      isAdmin: true
+    };
+    createRepSession(adminRep.id, res, cleanEmail);
+    return res.json({ rep: publicRep(adminRep) });
+  }
+
   const reps = readJson(repsFile, []);
   const rep = reps.find((item) => item.email === cleanEmail);
   if (!rep || !(await verifyRepPassword(password, rep.passwordHash))) {
     return res.status(401).json({
-      error: 'Invalid class-rep email or password. Class-rep accounts must be activated from an invitation; admin login details do not work here.'
+      error: 'Invalid class-rep or administrator email or password.'
     });
   }
 
@@ -1136,7 +1205,8 @@ function publicTeacher(teacher) {
     id: teacher.id,
     email: teacher.email,
     fullName: teacher.fullName,
-    role: 'teacher'
+    role: 'teacher',
+    isAdmin: Boolean(teacher.isAdmin)
   };
 }
 
@@ -1224,13 +1294,25 @@ app.post('/api/teacher/login', asyncRoute(async (req, res) => {
     return res.status(400).json({ error: 'A valid email and password are required.' });
   }
 
+  if (await matchesAdminCredentials(email, password)) {
+    const adminTeacher = {
+      id: 'admin',
+      email,
+      fullName: 'Administrator',
+      approved: true,
+      isAdmin: true
+    };
+    createTeacherSession(adminTeacher.id, res, email);
+    return res.json({ teacher: publicTeacher(adminTeacher) });
+  }
+
   const teachers = readJson(teacherAccountsFile, []);
   const teacher = teachers.find((item) => item.email === email && item.approved === true);
   const passwordCheck = teacher
     ? await verifyStudentPassword(password, teacher.passwordHash)
     : { valid: false, needsUpgrade: false };
   if (!teacher || !passwordCheck.valid) {
-    return res.status(401).json({ error: 'Invalid teacher email or password, or this account is not approved.' });
+    return res.status(401).json({ error: 'Invalid teacher or administrator email or password, or this account is not approved.' });
   }
 
   if (passwordCheck.needsUpgrade) {
@@ -1470,6 +1552,12 @@ async function streamTeacherPdf(fileRecord, res) {
 app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), asyncRoute(async (req, res) => {
   const { courseCode, title } = req.body || {};
   const materialType = String((req.body || {}).materialType || 'Other').trim();
+  const department = req.rep.isAdmin
+    ? String((req.body || {}).department || '').trim()
+    : req.rep.department;
+  const level = req.rep.isAdmin
+    ? String((req.body || {}).level || '').trim()
+    : req.rep.level;
 
   if (!req.file) {
     return res.status(400).json({ error: 'Please attach a PDF file.' });
@@ -1478,6 +1566,11 @@ app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), asyncRo
   if (!courseCode) {
     if (req.file.path) fs.unlink(req.file.path, () => {});
     return res.status(400).json({ error: 'Course is required.' });
+  }
+
+  if (!department || !level) {
+    if (req.file.path) fs.unlink(req.file.path, () => {});
+    return res.status(400).json({ error: 'Select a department and level for this upload.' });
   }
 
   if (!MATERIAL_TYPES.has(materialType)) {
@@ -1514,8 +1607,8 @@ app.post('/api/rep/upload', requireRepSession, upload.single('pdfFile'), asyncRo
     storageProvider: r2Client ? 'r2' : 'local',
     repRegNumber: req.rep.regNumber,
     uploadedBy: req.rep.name,
-    department: req.rep.department,
-    level: req.rep.level,
+    department,
+    level,
     courseCode: String(courseCode).trim(),
     materialType,
     sizeBytes: req.file.size,

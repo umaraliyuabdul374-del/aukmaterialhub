@@ -1328,7 +1328,7 @@ function getCoursesFor(dept, level) {
 
 function populateDropdowns() {
   const depts = getAllDepartments();
-  ['regDeptSelect', 'googleRegDeptSelect', 'deptSelect'].forEach((selectId) => {
+  ['regDeptSelect', 'googleRegDeptSelect', 'deptSelect', 'adminRepDepartment'].forEach((selectId) => {
     const el = document.getElementById(selectId);
     if (el) {
       el.innerHTML = depts.map((d) => `<option value="${d}">${d}</option>`).join('');
@@ -1360,9 +1360,11 @@ async function readApiResponse(response) {
 async function renderRepState() {
   const loginBox = document.getElementById('repLoginBox');
   const uploadBox = document.getElementById('repUploadFormBox');
+  const adminOptions = document.getElementById('repAdminUploadOptions');
   if (!loginBox || !uploadBox) return;
 
   currentRep = null;
+  adminOptions.classList.add('hidden');
   loginBox.classList.remove('hidden');
   uploadBox.classList.add('hidden');
   const statusEl = document.getElementById('repLoginStatus');
@@ -1384,9 +1386,18 @@ async function renderRepState() {
     statusEl.textContent = '';
     loginBox.classList.add('hidden');
     uploadBox.classList.remove('hidden');
-    document.getElementById('repSessionBanner').textContent =
-      `${currentRep.name} (${currentRep.regNumber}) — ${currentRep.department}, ${currentRep.level}`;
-    syncRepCourses(currentRep.department, currentRep.level);
+    adminOptions.classList.toggle('hidden', !currentRep.isAdmin);
+    if (currentRep.isAdmin) {
+      const departmentSelect = document.getElementById('adminRepDepartment');
+      const levelSelect = document.getElementById('adminRepLevel');
+      if (!departmentSelect.value) departmentSelect.selectedIndex = 0;
+      if (!levelSelect.value) levelSelect.value = '100 Level';
+      syncRepAdminCourseScope();
+    } else {
+      document.getElementById('repSessionBanner').textContent =
+        `${currentRep.name} (${currentRep.regNumber}) — ${currentRep.department}, ${currentRep.level}`;
+      syncRepCourses(currentRep.department, currentRep.level);
+    }
   } catch (error) {
     loginBox.classList.remove('hidden');
     uploadBox.classList.add('hidden');
@@ -1448,8 +1459,12 @@ async function switchRepAccount() {
 }
 
 function syncRepCourses(forcedDept, forcedLevel) {
-  const dept = forcedDept || currentRep?.department;
-  const level = forcedLevel || currentRep?.level;
+  const dept = forcedDept || (currentRep?.isAdmin
+    ? document.getElementById('adminRepDepartment').value
+    : currentRep?.department);
+  const level = forcedLevel || (currentRep?.isAdmin
+    ? document.getElementById('adminRepLevel').value
+    : currentRep?.level);
   const courses = getCoursesFor(dept, level);
   const courseSelect = document.getElementById('repCourseSelect');
   if (!courseSelect) return;
@@ -1457,6 +1472,14 @@ function syncRepCourses(forcedDept, forcedLevel) {
   courseSelect.innerHTML = courses.length
     ? courses.map((c) => `<option value="${c.code}">${c.code}</option>`).join('')
     : '<option value="">No courses listed for this selection</option>';
+}
+
+function syncRepAdminCourseScope() {
+  const department = document.getElementById('adminRepDepartment').value;
+  const level = document.getElementById('adminRepLevel').value;
+  document.getElementById('repSessionBanner').textContent =
+    `Administrator access — uploading for ${department}, ${level}.`;
+  syncRepCourses(department, level);
 }
 
 // ---------- Student Portal ----------
@@ -2640,6 +2663,10 @@ async function uploadRepPdf() {
   formData.append('courseCode', document.getElementById('repCourseSelect').value);
   formData.append('title', document.getElementById('repTitleInput').value);
   formData.append('materialType', document.getElementById('repMaterialType').value);
+  if (currentRep.isAdmin) {
+    formData.append('department', document.getElementById('adminRepDepartment').value);
+    formData.append('level', document.getElementById('adminRepLevel').value);
+  }
   formData.append('pdfFile', fileInput.files[0]);
 
   statusEl.className = 'status-msg';
@@ -2713,6 +2740,8 @@ function initializeStudentTheme() {
 
 document.addEventListener('DOMContentLoaded', () => {
   populateDropdowns();
+  document.getElementById('adminRepDepartment').addEventListener('change', syncRepAdminCourseScope);
+  document.getElementById('adminRepLevel').addEventListener('change', syncRepAdminCourseScope);
   initializeStudentTheme();
   void initializeGoogleSignIn();
   updateMobileNavigation('entryCard');

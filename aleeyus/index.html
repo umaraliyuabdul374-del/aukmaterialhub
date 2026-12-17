@@ -792,7 +792,7 @@
 
       <!-- Shown when no server-authenticated rep session exists -->
       <div id="repLoginBox">
-        <p class="card-subtitle">Use the email and password you set after accepting your class-rep invitation. Admin login details do not work here.</p>
+        <p class="card-subtitle">Sign in with your class-rep account or use the hub administrator email and password for admin access.</p>
 
         <form id="repLoginForm" action="/api/rep/login" method="post" autocomplete="on" onsubmit="loginRep(); return false;">
           <div class="form-group">
@@ -819,6 +819,23 @@
       <div id="repUploadFormBox" class="hidden">
         <p class="card-subtitle" id="repSessionBanner"></p>
         <button type="button" class="btn btn-outline" style="margin-bottom:14px;" onclick="switchRepAccount()">Log Out</button>
+
+        <div id="repAdminUploadOptions" class="hidden">
+          <p class="card-subtitle">Choose where this admin upload should appear.</p>
+          <div class="form-group">
+            <label for="adminRepDepartment">Department</label>
+            <select id="adminRepDepartment"></select>
+          </div>
+          <div class="form-group">
+            <label for="adminRepLevel">Level</label>
+            <select id="adminRepLevel">
+              <option value="100 Level">100 Level</option>
+              <option value="200 Level">200 Level</option>
+              <option value="300 Level">300 Level</option>
+              <option value="400 Level">400 Level</option>
+            </select>
+          </div>
+        </div>
 
         <div class="form-group">
           <label for="repCourseSelect">Course</label>
